@@ -1,16 +1,31 @@
-# Hence beta.2 engineering notes
+# Hence 0.1.0-beta.2
 
-Work in progress, 27 December 2026. The starting tree is `455ec36fe`. The
-[previous beta](BETA.1.md) is still the release reference. No beta.2 tag,
-package or deployment has been published from this worktree.
+27 December 2026 · [Download the Linux x86-64 CLI and checksum](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-beta.2) · [Installation](docs/index.md) · [Previous release](BETA.1.md)
 
-## What to check
+The compiler produces a smaller verified 3pool package with the same
+integer rounding rules. You can also recover a specification for an existing
+contract from its bytes and prove properties of a specification before
+compiling it. Each result has a different scope. A draft from the importer
+still needs review and verification against the supplied bytes.
 
+This is an experimental release for local use. Read the [trust assumptions](docs/trust.md)
+and [limits](docs/limits.md). Lean can rely on native computations and on
+answers from Z3 and cvc5. A proof concerns the stated specification, environment
+and dependencies. There has been no independent audit.
+
+## Changes
+
+* **Language and CLI.** A relation needs at least one scalar key. Fixed
+  lengths must be in the range 1 to 65,536. The reader diagnoses unused
+  curve bindings and fields called like functions. Upgrade reports identify
+  the prior deployment. The offline CLI includes the bytecode importer.
+  See the [language reference](docs/reference/index.md), [diagnostics](docs/messages.md)
+  and [commands](docs/cli.md).
 * **Compiler.** Shared blocks include matching exits and revert paths.
   Packing carries the widths of the fields through reads and arithmetic.
   Searches for a stack layout and a price can run in a worker thread
-  without forking that thread. The package still needs a proof for the
-  selected creation and runtime bytes.
+  without forking that thread. The verifier checks the selected creation
+  and runtime bytes.
 * **Exact choices.** A trial value is useful only if two exact inequalities
   certify the boundary. A miss runs the general search on chain. At build
   time, an open loop proof can trigger a second compilation without trial
@@ -43,8 +58,7 @@ via-IR builds have a different issue. An
 allocation check can produce `Panic(65)` for an extremely long reply
 permitted by the foreign-call model. The generated draft specifies a
 different error. [CoreLength](tests/CoreLength.lean) records the boundary.
-The release must keep this condition open until the specification or
-the model accounts for it. These counts describe one fixture.
+This condition remains open. These counts describe one fixture.
 
 ```sh unrun
 python3 -B scripts/test_core_import.py --all --prove Purse/ --jobs 4
@@ -52,55 +66,38 @@ python3 -B scripts/test_core_import.py --all --prove Purse/ --jobs 4
 
 ## 3pool measurements
 
-The histories contain 39 calls (30 successes and nine refusals) and
-100 successful calls. The fee, rounding and exact choices in the
-[pool specification](examples/core/ThreePool.hence) are unchanged.
-The compiler experiments use the same 64-bit clock assumption.
-Deployment is separate. The successful calls column is part of the
-39-call total.
+The verifier accepted creation and runtime for [ThreePool](examples/core/ThreePool.hence)
+with [Token](examples/fixed/Token.hence) for each coin and [CurveLP](examples/core/CurveLP.hence)
+for the LP token. This certificate assumes a 64-bit clock and these specific
+dependencies. It does not cover the deployed DAI, USDC or USDT contracts.
+The pool still uses exact choices. The release build uses separate slots
+and the general root search (`--apart --no-estimates`).
 
 | Build | Deploy | 30 successes | All 39 | Busy 100 | Runtime bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Starting budgets](bench/core/pool-gas.json) | 2,750,838 | 2,407,015 | 2,712,609 | 9,576,883 | — |
-| Separate slots, experimental | 2,046,195 | 2,251,729 | 2,536,608 | 8,650,041 | 8,697 |
-| Packed, experimental | 2,154,015 | 1,925,025 | 2,187,498 | 7,418,457 | 9,498 |
+| Hence beta.1 | 3,807,030 | 2,509,862 | 2,822,111 | 10,127,121 | 16,332 |
+| Hence beta.2 | 2,299,171 | 2,315,957 | 2,614,363 | 8,921,065 | 9,874 |
 | Solar gas/10000/tight | 1,697,372 | 1,759,730 | 2,015,172 | 6,987,372 | 7,361 |
+| Hence packed experiment, unverified | 2,154,015 | 1,925,025 | 2,187,498 | 7,418,457 | 9,498 |
 
-The table uses `c33dc2578`. Repeating both histories at `f7865328d` gave
-identical results and gas costs for each Hence layout. On each history
-Solar and both layouts agree on call tags, outcomes, return data, logs and the state recorded
-by the harness. The packed candidate saves 19.4% on the 39 calls, 22.5%
-on the busy history and 21.7% at deployment against the starting budgets.
-Solar is still cheaper on both histories. Alpha.3 has different outcomes
-on seven calls, so it cannot serve as an equivalent baseline.
+The 39 calls include 30 successes and nine expected reverts. The busy
+history starts from a fresh pool. Relative to beta.1, deployment costs
+39.6% less, the 39 calls cost 7.4% less and the busy history costs 11.9%
+less. Solar still saves gas on both histories. The packed candidate from
+`f7865328d` matched the observed results on both histories but lacks a full
+proof. Alpha.3 differs in rounding, so its gas figures are excluded.
 
-```sh unrun
-for series in pool pool-busy
-do
-  python3 -B bench/core_gas.py "$series" packed=tree:.,packing=true,clock=64 plain=tree:.,clock=64 best=references --jobs 5 --out ".work/$series.json"
-done
-```
-
-These commands benchmark candidates. Only the following check on a verified
-package can qualify a build for the release table. It checks both histories
-and separate budgets for deployment, successes, all calls and busy calls.
-The current milestone requests separate slots. A change of layout requires
-measuring the package that the verifier actually accepted.
+The [regression check](docs/gas.md#3pool-regression-check) binds receipts
+to the actual verified packages, checks the histories and all four
+[budgets](bench/core/pool-gas.json) and compares each frame with its gas bound.
+The release pool's runtime SHA-256 is
+`1f09601fa6717033641af2a5b4412956867782d2e29a7d8dc925fed1e1177149`.
 
 ```sh unrun
 python3 -B bench/core_packages.py --build pool --check-gas --table
 ```
 
-## Verification status
-
-Both dependencies of ThreePool, Token and CurveLP, verified. The pool still
-needs a complete certificate. In one separate-slot build the Lean simplifier
-exhausted its budget at loop entry 4.27 of `add_liquidity`. In the packed
-candidate the isolated check for this path completed in 3.15 seconds
-(52,686 heartbeats). A filtered run leaves all other paths open.
-The smaller [Exchange](examples/core/Exchange.hence) also has an open
-loop entry in the first build. A second build using the general search
-is pending.
+## Root search
 
 [TwoLevels](tests/core/small/TwoLevels.hence) asks for the floor and ceiling
 of one fourth-degree root. The compiler can share a search between a
@@ -130,9 +127,16 @@ code in `f7865328d` verified all four affected examples (TwoLevels,
 LevelOfThree, StablePerShare and Uneven) and checked their refusal
 labels. `lake env lean tests/CoreSearch.lean` passed.
 
-The native build completed 399 targets. The guide checks processed
-171 examples, with 132 compilations and 31 expected refusals. The site
-build produced 41 pages. At `4b02c3a33`, the documentation proof run
-checked the expected results of 83 marked examples and nine groups
-of shell commands across three machines. Repeat it on the release commit
-before publishing.
+The installed CLI passed the offline test, including an edited contract,
+an altered package, a Lean theorem, a counterexample and two linked
+contracts. The fast milestone run (`untrusted/core_suite.py --first`)
+verified 14 contracts. It omits the four long contracts and the negative
+controls. See [the full suite definitions](BETA.md#release-gates) and
+[workflow results](https://github.com/snjax/hence-lang/actions/workflows/beta.yml)
+for their separate checks.
+
+The [documentation checks](scripts/test_core_docs.py) compile examples,
+compare expected diagnostics and verify the examples marked for proof.
+Use `python3 -B scripts/test_core_docs.py --prove` to include the proof
+and shell examples. For a packaged installation, `npm test -- --packed`
+exercises the archive outside the source tree with system Python disabled.

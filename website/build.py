@@ -40,13 +40,13 @@ SECTIONS = {
     "Tools": {"docs/cli.md": "Commands", "docs/after-verified.md": "After Verified", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
     "Examples": {"docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},
-    "The beta": {"docs/beta.md": "State of the beta", "BETA.1.md": "Release notes and limits", "docs/trust.md": "What you have to trust",
+    "The beta": {"docs/beta.md": "State of the beta", "BETA.2.md": "Release notes and limits", "BETA.1.md": "Previous beta", "docs/trust.md": "What you have to trust",
                  "docs/pair-brief.md": "Brief for independent authors"},
 }
 # Pages for those who work on Hence itself.
 UNLISTED = {"docs/pair-round.md"}
 # The release notes stand in the root of the repository and at a short address on the site.
-NOTES = {"BETA.1.md": "docs/release-notes/"}
+NOTES = {"BETA.2.md": "docs/release-notes/", "BETA.1.md": "docs/beta-1-notes/"}
 # Short pages at addresses that an earlier guide had: website/moved/NAME.md stands at docs/NAME/.
 MOVED = "website/moved/"
 ALPHA = "https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3"

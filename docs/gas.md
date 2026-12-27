@@ -4,6 +4,8 @@ One transaction can get cheaper while another gets more expensive. The first tab
 
 ## Verified packages
 
+The first two tables record beta.1. For the verified beta.2 pool and the same histories across compilers, see the [regression check](#3pool-regression-check).
+
 <!-- gas-table -->
 
 | History | Hence | solc | Solar | Lithe | Hence minus best |
@@ -35,15 +37,16 @@ The lowest number of each row is in bold. For every number of a compiler we take
 
 ## 3pool regression check
 
-The following measurements are for compiler development. The replay did **not** run the prover. The baseline is the compiler at `455ec36fe` with the milestone's `--clock 64 --apart` settings. Its runtime is 11,968 bytes, down from 16,332 in beta.1.
+The beta.2 row uses the verified [ThreePool](../examples/core/ThreePool.hence) package with `--clock 64 --apart --no-estimates`. Its runtime is 9,874 bytes, down from 16,332 in beta.1. The intermediate build at `455ec36fe` supplied the initial budgets. That row measures an unverified image.
 
 | Image | Deployment | 30 successful calls | All 39 calls | 100 calls, busy |
 | --- | ---: | ---: | ---: | ---: |
 | Hence 0.1.0-beta.1 | 3,807,030 | 2,509,862 | 2,822,111 | 10,127,121 |
 | Hence `455ec36fe` | 2,750,838 | 2,407,015 | 2,712,609 | 9,576,883 |
+| Hence 0.1.0-beta.2 | 2,299,171 | 2,315,957 | 2,614,363 | 8,921,065 |
 | Solar `gas/10000/tight` | 1,697,372 | 1,759,730 | 2,015,172 | 6,987,372 |
 
-The first two call columns overlap. The nine expected reverts cost 305,594 gas at `455ec36fe`. The busy history starts with a fresh pool and includes [90 quotes and trades](../bench/core/pool-busy.json) with amounts in raw coin units. Each row uses one image throughout. Solar's smallest deployment costs 1,501,966 gas with `size/1`. The `tight` variant was added after beta.1.
+The first two call columns overlap. The nine expected reverts cost 298,406 gas in beta.2. The busy history starts with a fresh pool and includes [90 quotes and trades](../bench/core/pool-busy.json) with amounts in raw coin units. Each row uses one image throughout. Solar's smallest deployment costs 1,501,966 gas with `size/1`. The `tight` variant was added after beta.1.
 
 Why leave alpha.3 out? Its rounding gives different results on 20 of the 48 extra quote checks. Even a difference of one unit can change later balances. These checks use an exact integer model and do not add transactions to the gas totals.
 

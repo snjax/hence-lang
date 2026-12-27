@@ -38,7 +38,7 @@ The package brings the compiler, the verifier and both solvers.
 From a Git checkout, run `npm install --global .`. This also needs Git, Bash, curl, unzip and sha256sum, and it downloads Python and both solvers. The prebuilt package is on the [release page](https://github.com/snjax/hence-lang/releases), with its SHA-256. Run the command below in the download directory.
 
 ```sh unrun
-npm install --global ./hence-lang-cli-0.1.0-beta.1.tgz
+npm install --global ./hence-lang-cli-0.1.0-beta.2.tgz
 ```
 <!-- /npm-install -->
 

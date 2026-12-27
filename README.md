@@ -21,6 +21,8 @@ contract Allocation {
 
 `fees = ?` is the only value that the invariant allows. Hence finds the formula, compiles it and proves it.
 
+**[Beta.2](BETA.2.md)** reduces the deployment gas of the verified 3pool example by 39.6% and the cost of 100 quotes, trades and liquidity operations by 11.9% compared with beta.1. See the [measurements](docs/gas.md#3pool-regression-check), [import guide](docs/existing-code.md) and [theorems about a specification](docs/checking/theorems.md).
+
 **This is a beta.** The [state of the beta](docs/beta.md) says what verifies and what does not work yet, and the [beta plan](BETA.md) has the milestones. Use it for local experiments. There was no independent audit, and a contract that holds real assets needs one.
 
 **Expect refusals.** Of 58 contracts that we wrote from the guide alone, 22 verified on the first run, and of the six in the independent round none. A refusal does not mean that your contract is wrong. The [limits](docs/limits.md) say what does not work yet, and [this page](docs/troubleshooting.md#a-correct-contract-is-refused) says what helps.

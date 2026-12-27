@@ -1,10 +1,14 @@
 # State of the beta
 
-This page says what the engine of the beta does. The [plan](../BETA.md) says what a release needs, and has the [state of each milestone](../BETA.md#milestones). What the beta cannot do is listed under [limits](limits.md).
+The [second beta](../BETA.2.md) includes a verified 3pool build, improvements to recovery from bytecode and a framework for proving properties directly from a specification. [Gas measurements](gas.md#3pool-regression-check) cover the same pool histories as beta.1. The proof uses the example tokens and a 64-bit clock. [Import coverage](../BETA.2.md#import-coverage) is specific to the tested compilers and programs.
+
+## Earlier results from beta.1
+
+The results below describe the first beta. The [plan](../BETA.md) says what a release needs, and has the [state of each milestone](../BETA.md#milestones). What the beta cannot do is listed under [limits](limits.md).
 
 **Since alpha.3** one engine has taken the place of several, and the language has changed. Packages, options and sources of 0.1.0-alpha.3 are not supported. Its download stays on its [release page](https://github.com/snjax/hence-lang/releases/tag/v0.1.0-alpha.3).
 
-These contracts verify, and every faulty variant of them was rejected, at least 20 for each contract:
+For beta.1 the verifier accepted these contracts and rejected at least 20 modified variants of each contract.
 
 * tables of allowances and a token, for any number of spenders,
 * one exchange of 3pool, where the curve is an equation, with the same condition for its tokens as the whole pool below,
@@ -16,9 +20,9 @@ These contracts verify, and every faulty variant of them was rejected, at least 
 * the market of Uniswap V1 with all its methods, for any token that answers, and the factory that creates it. With a token that returns nothing, such as USDT, every payment reverts,
 * the mathematics and the interface of Curve's 3pool with all its methods, together with its LP token. It is not equivalent to the deployed contract. It rounds the exact solutions in favour of the pool, where the old code stops an iteration. So amounts can differ in their last digits, and by more in a very uneven pool. It refuses tiny deposits, in our samples up to about 10^-12 dollars, and holds at most 10^12 dollars of each coin ([all differences](../examples/core/README.md#where-the-pool-differs-from-the-2020-contract)).
 
-The [release notes](../BETA.1.md#where-the-numbers-come-from) list all runs behind the numbers on this page, and the engine of each. The full check of this release is in the text of the [release on GitHub](https://github.com/snjax/hence-lang/releases).
+The [beta.1 notes](../BETA.1.md#where-the-numbers-come-from) list the runs and engine revisions behind the historical results below.
 
-**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths. On a server with 32 threads that other tests used too it took 61 minutes on `533e1899a`, and 46 on `108c356be`. On the engine of this release all 943 paths are proved as well. The numbers for the list of reverts and the altered variants are from `533e1899a`.
+**3pool is proved with the tokens of this repository, not with DAI, USDC and USDT.** Its theorem holds only if all three coins were created with the package of our [Token](../examples/fixed/Token.hence) and the LP token with that of [CurveLP](../examples/core/CurveLP.hence). It says nothing about a pool that holds the real coins. The proof has 943 paths. On a server with 32 threads that other tests used too it took 61 minutes on `533e1899a`, and 46 on `108c356be`. The beta.1 engine also proved all 943 paths. The numbers for the list of reverts and the altered variants are from `533e1899a`.
 
 ## How general the engine is
 

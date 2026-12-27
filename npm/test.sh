@@ -90,7 +90,7 @@ cat > mine/theorems/Ledger.lean <<'LEAN'
 import Hence.Theory
 open Hence.Core Spec
 
-hence_import Shares from "../Shares.hence"
+hence_import ShareLedger as Shares from "../Shares.hence"
 
 theorem within_the_cap (h : Life Shares.spec) : h.now.issued <= 10^18 := by
   have := h.valid
