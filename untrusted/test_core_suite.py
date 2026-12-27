@@ -1265,6 +1265,13 @@ class Gate(unittest.TestCase):
         images = core_suite.upgrading(bytes.fromhex(near), {"move": {"method": "upgradeTo(address)"}})
         self.assertEqual(self.changes(near, images["the migration writes a slot that no field has"]), {21: 0x83})
         self.assertEqual(self.changes(near, images["the migration stops after its first write"]), {23: 0})
+        # A long slot can be put together from two short literals.
+        for high in "6001", "80":
+            near = second.replace(slot, "6004" + high + "60a01b17")
+            images = core_suite.upgrading(bytes.fromhex(near), {"move": {"method": "upgradeTo(address)"}})
+            self.assertEqual(self.changes(near, images["the migration writes a slot that no field has"]), {21: 0x84})
+        with self.assertRaisesRegex(core_suite.Failure, "no pushed slot"):
+            core_suite.upgrading(bytes.fromhex(second.replace(slot, "5f54")), {"move": {"method": "upgradeTo(address)"}})
         self.assertEqual(core_suite.upgrading(bytes.fromhex(first), {}), {})
         for code, hints, message in ((second, {"version": 1}, "fits 0 places"),
                                      (first, {"move": {"method": "upgradeTo(address)"}}, "no migration")):

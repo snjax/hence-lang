@@ -651,7 +651,7 @@ def upgrading(code, hints):
         begin = re.search(rb"\x60\xa0\x1c\x60(.)\x18", code, re.S)
         need(begin, "no migration in the runtime")
         old, begin = begin[1][0], begin.start()
-        # From here to the STOP. A push of the slot comes before every store, and the number of the version is written last.
+        # From here to the STOP. The slot comes right before every store, and the number of the version is written last.
         steps = [begin + pc for pc in instructions(code[begin:])]
         steps = steps[:next(i for i, pc in enumerate(steps) if code[pc] == 0) + 1]
         stores = [i for i, pc in enumerate(steps) if code[pc] == OPCODES["SSTORE"]]
@@ -660,12 +660,16 @@ def upgrading(code, hints):
         def at(name, pc, new):
             images[name] = code[:pc] + bytes([new]) + code[pc + 1:]
 
-        slot, first = steps[stores[0] - 1], steps[stores[0]]
-        need(0x60 <= code[slot] <= 0x7f, "the first field of the migration has no pushed slot")
+        # The slot is one literal, or two that the compiler puts together: PUSH low, PUSH high or DUP1, PUSH n, SHL, OR.
+        k, first = stores[0], steps[stores[0]]
+        kinds = ["push" if 0x60 <= code[pc] <= 0x7f else code[pc] for pc in steps[:k]]
+        joined = kinds[-5:] in (["push", high, "push", 0x1b, OPCODES["OR"]] for high in ("push", 0x80))
+        need(joined or kinds[-1] == "push", "the first field of the migration has no pushed slot")
+        low = steps[k - 4 if joined else k] - 1
         put("the migration can run twice", rb"\x60\xa0\x1c\x60", rb".\x18", b"", bytes([old + 1, 0x10]))
         at("the migration does not say that it ran", steps[stores[-1]], 0)
         at("the migration stops after its first write", first + 1, 0)
-        at("the migration writes a slot that no field has", first - 1, code[first - 1] ^ 0x80)
+        at("the migration writes a slot that no field has", low, code[low] ^ 0x80)
         put("the migration keeps the old number", rb"\x5f\x19\x60\x60\x1c\x16\x60\x01\x60", rb"\xa1", rb"\x1b\x01", b"\xa0")
         put("the migration cuts the address of the code", rb"\x5f\x19\x60", rb"\x60", rb"\x1c\x16", b"\x61")
     return images
