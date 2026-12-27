@@ -22,7 +22,7 @@ contract Purse {
 
   abi { view paid = Payer.paidIn }
 
-  receive() {
+  receive any() {
     require Payer(caller).paidIn + paid < 2^256
     emit Paid(caller, paid)
     Payer(caller).paidIn += paid
