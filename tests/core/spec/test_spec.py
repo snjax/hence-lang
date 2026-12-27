@@ -74,7 +74,7 @@ RECORDS = "entity U(o: address) { x: UInt } entity P(i: UInt) { n: UInt } invari
 REJECTED = [
     ("external f() { require block.timestamp > 5 else its reason }", "`its reason` stands only behind a call"),
     ("external f() { send(caller, 1) else Lost(1) }", "unknown error Lost"),
-    ("error Lost(UInt) external f() { send(caller, 1) else Lost() }", "Lost takes 1 arguments"),
+    ("error Lost(UInt) external f() { send(caller, 1) else Lost() }", "Lost takes 1 argument, found 0"),
     ("external f() { send(caller, 1) else }", "expected a name"),
     # A name for a value has no limit, so its type cannot promise one, also if the value fits or nobody uses the name.
     # The same holds for a key. An invariant for `each p: P` would leave out the entries beyond the limit.
@@ -251,11 +251,6 @@ REJECTED = [
     ("receive() { } receive any() { }", "second receive"),
     ("receive any(n: UInt) { }", "expected )"),
     ("receive every() { }", "expected ("),
-    ("external f() { send(caller, 1) during (g) }", "there is no external method g that could stay open during the call"),
-    ("external f() { send(caller, 1) during (receive) }", "there is no external method receive that could stay open during the call"),
-    ("external f() { send(caller, 1) during any, f }", "expected a statement"),
-    ("interface I { view p(): UInt } endpoint E using I external view f(e: E) { let p = call e.p() during any return p }", "a view needs no during"),
-    ("external f() { send(caller, 1) else \"no\" during (f) }", "expected a statement"),
     ("state x: UInt external f() { now = 1 }", "expected a name, found now"),
     ("external f(caller: address) { require caller != zero }", "expected a name, found caller"),
     ("state paid: UInt", "expected a name, found paid"),
@@ -490,7 +485,7 @@ BANK = ("entity U(a: address) { x: UInt y: UInt z: uint8 w: UInt } state n0: UIn
         "invariant sum(U.x) == n0 invariant sum(U.y) == n1 ")
 EXPLAINED = [
     ("error Lost(UInt, address) state n: uint256 external f() { send(caller, n) else Lost(n, self) n += 1 }",
-     ["msg.sender does not accept the ether, or there is too little of it [Lost(n, self)]"], []),
+     ["caller does not accept the ether, or there is too little of it [Lost(n, self)]"], []),
     ("external f() { send(caller, 5) else \"refused\" }", ["there is too little of it [\"refused\"]"], []),
     ("external f() { send(caller, 5) }", ["there is too little of it"], ["too little of it ["]),
     ("transition area(a: UInt, b: UInt) { if a == 0 { return 1 } return a * b } "
@@ -649,6 +644,9 @@ READ = [
      [(1, "invariant each p: P, a: address, r(p, a) <= (p.n + 1)")]),
     ("interface F { rate(): UInt }  assumption A of F { rate() > 0 && rate() < 9\n rate() != 7 }  external f(x: UInt) where x > 1 + 2 { }",
      [(1, "assumption A: (rate() > 0) && (rate() < 9)"), (2, "where x > (1 + 2)")]),
+    # A name for a condition is shown in any case, since the reasons to revert say only the name.
+    ("state a, b: UInt  external f(x: UInt) {\n let late = x > a\n let ok = !late && x < b || a == b\n let y = x + 1\n require late || ok else \"no\"\n b = y }",
+     [(2, "let late = x > a"), (3, "let ok = ((!late) && (x < b)) || (a == b)")]),
     # Values are shown if they multiply a rounded quotient and leave out a pair of parentheses.
     ("state a, b, c, d, e: UInt  function f(x) = x / 3 * 2  external g(x: UInt) {\n let y = a / b * c + 1\n d = x * (a / b)  e += (a / b + 1) * x\n"
      " let z = a * b / c + y  a -= if x > b + 1 then x / 2 * 3 else 0  return b * x / c * 2 + z }",

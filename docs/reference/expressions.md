@@ -139,7 +139,7 @@ How the source was read, with all parentheses
   Payout.hence, line 10: min ? { (cost * ((3 * part) + rest)) >= (3 * part * cash) }
 ```
 
-The list has every `invariant`, `require`, `where` and `if`, every condition behind a `?`, and the values that multiply a rounded quotient, such as `amount / 1000 * 3`. Compare it with what you meant, because a certificate is about the source as it was read.
+The list has every `invariant`, `require`, `where` and `if`, every condition behind a `?`, and the values that multiply a rounded quotient, such as `amount / 1000 * 3`. A `let` that names a condition is always in the list, also without missing parentheses, because the reasons to revert show only its name. Compare it with what you meant, because a certificate is about the source as it was read.
 
 Meaning: none, the reader decides the order. The rules stand above `Expression` in the [grammar](hence.ebnf).
 

@@ -333,13 +333,15 @@ def Body.calls : Body → Bool
 
 /- ## Printing -/
 
-private def Expr.isCondition (p : Spec) : Expr → Bool
+private def Expr.isCondition (p : Spec) (k : Known) : Expr → Bool
   | .op .eq .. | .op .lt .. | .op .le .. => true
   | .read t _ => (p.tables.find? (·.name == t)).any (·.value == .bool)
+  -- A name below 2 is a `bool`, or a member of two, whose number reads the same.
+  | .var i => k[i]?.any (·.2 == some 2)
   | .ite _ (.lit 0) (.lit 1) => true
-  | .ite _ (.lit 1) y => y.isCondition p
-  | .ite _ x (.lit 0) => x.isCondition p
-  | .ite _ x y => x.isCondition p && y.isCondition p
+  | .ite _ (.lit 1) y => y.isCondition p k
+  | .ite _ x (.lit 0) => x.isCondition p k
+  | .ite _ x y => x.isCondition p k && y.isCondition p k
   | _ => false
 
 private def paren (outer inner : Nat) (s : String) : String := if inner < outer then s!"({s})" else s
@@ -410,8 +412,8 @@ private def Expr.write (p : Spec) (k : Known) (text : Bool) (level : Nat) : Expr
     paren level 3 s!"{x.write p k text 4} != {y.write p k text 4}"
   | .ite c (.lit 0) (.lit 1) => s!"!{c.write p k false 9}"
   | .ite c x y =>
-    if x.isCondition p && y == .lit 0 then paren level 2 s!"{c.write p k false 2} && {x.write p k false 3}"
-    else if x == .lit 1 && y.isCondition p then paren level 1 s!"{c.write p k false 1} || {y.write p k false 2}"
+    if x.isCondition p k && y == .lit 0 then paren level 2 s!"{c.write p k false 2} && {x.write p k false 3}"
+    else if x == .lit 1 && y.isCondition p k then paren level 1 s!"{c.write p k false 1} || {y.write p k false 2}"
     else paren level 0 s!"if {c.write p k false 1} then {x.write p k text 1} else {y.write p k text 1}"
 /-- The types say which of the expressions are texts. -/
 private def writeAll (p : Spec) (k : Known) (types : List Ty) : List Expr → List String

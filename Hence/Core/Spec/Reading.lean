@@ -3,7 +3,7 @@ import Hence.Core.Spec.Parse
 /-!
 How the parser read the conditions of a source, for the person who wrote them. Each condition that is
 read with more parentheses than it has is printed with all of them, and so is each value that multiplies
-a rounded quotient. No proof and no certificate uses this file. A fault here can hide a surprising reading, but it cannot change what is proved.
+a rounded quotient, and each `let` that names a condition. No proof and no certificate uses this file. A fault here can hide a surprising reading, but it cannot change what is proved.
 -/
 namespace Hence.Core.Spec.Surface
 
@@ -67,6 +67,13 @@ where
     | .ite _ x y => quotient x || quotient y
     | _ => false
 
+/-- A condition by its form. The type of a name isn't known here. -/
+def Term.decides : Term → Bool
+  | .bin op .. => ["==","!=","<","<=",">",">=","&&","||"].contains op
+  | .not _ => true
+  | .ite _ x y => x.decides || y.decides
+  | _ => false
+
 /-- How many words there are besides parentheses and commas, and for each pair of parentheses how many of
     them come before it and before its end. -/
 def pairs (words : List Lexeme) : Nat × List (Nat × Nat) :=
@@ -118,6 +125,12 @@ private def value (line : Nat) (word : String) (words : List Lexeme) : List Read
   | .ok (t,_) => if t.magnifies then one line (s!"{word} {·}") words (Term.full <$> expression) else ([],words)
   | .error _ => ([],words)
 
+/-- A `let` that names a condition is always shown. The reasons to revert say only the name, and a mistake in the condition would be nowhere. -/
+private def decided (line : Nat) (x : String) (words : List Lexeme) : List Reading × List Lexeme :=
+  match expression.run words with
+  | .ok (t,rest) => if t.decides then ([⟨line,s!"let {x} = {t.full}"⟩],rest) else ([],words)
+  | .error _ => ([],words)
+
 /-- The conditions behind each word that can only start one, the equation of a curve, and some values. -/
 partial def Reading.scan (words : List Lexeme) : List Reading :=
   let term := Term.full <$> expression
@@ -138,6 +151,9 @@ partial def Reading.scan (words : List Lexeme) : List Reading :=
   | ⟨.word "curve",_⟩ :: ⟨.word name,_⟩ :: rest => match (do let _ ← params; expect "="; let _ ← ident; expect "{" : P Unit).run rest with
     | .ok (_,rest) => curve name rest
     | .error _ => scan rest
+  | ⟨.word "let",line⟩ :: ⟨.word x,_⟩ :: ⟨.mark "=",_⟩ :: rest => match decided line x rest with
+    | ([],_) => go (value line "=" rest)
+    | found => go found
   | ⟨.word "return",line⟩ :: rest => go (value line "return" rest)
   | ⟨.mark m,line⟩ :: rest => if ["=","+=","-="].contains m then go (value line m rest) else scan rest
   | _ :: rest => scan rest

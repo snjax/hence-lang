@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 import core
@@ -19,6 +20,19 @@ import core_unobserved
 
 # So many facts of an open condition are shown. The JSON has all of them.
 KNOWN = 12
+
+
+def short(text, inside=True):
+    """Numbers near a power of two in the notation of the source: 2^256 and 2^256 - 1. Those with a difference get parentheses INSIDE of an
+    expression, where they can stand behind an operator."""
+    def near(m):
+        n, before = int(m[0]), text[:m.start()].rstrip()
+        k = max(range(64, 513), key=lambda k: -abs(n - 2**k))
+        if abs(n - 2**k) >= 2**16:
+            return m[0]
+        out = f"2^{k}" + (f" {'-+'[n > 2**k]} {abs(n - 2**k)}" if n != 2**k else "")
+        return f"({out})" if inside and " " in out and before and not before.endswith(("=", "<", "≤", ":")) else out
+    return re.sub(r"(?<![\w.])\d{20,}(?!\w)", near, text)
 
 
 def place(row):
@@ -199,7 +213,7 @@ def meaning(o):
             yield "  " + ", ".join(f"{k} {a}" if a == b else f"{k} {'?' if a is None else a} → {'?' if b is None else b}"
                                    for k, a, b in example["state"])
         if debt and debt.get("ether") is not None:
-            yield f"  and the contract has {debt['ether']} wei"
+            yield f"  and the contract is left with {debt['ether']} wei"
         if example["sampled"]:
             yield "The search tried some facts on samples only, so check these numbers before you rely on them"
 
@@ -207,21 +221,22 @@ def meaning(o):
 def rejection(exc):
     """The lines about a source or a package that was not accepted."""
     yield f"Rejected  {exc.reason}"
-    for o in exc.open:
+    # Numbers show a mistake at once. A condition without them can be a consequence of the same mistake.
+    for o in sorted(exc.open, key=lambda o: not o.get("example")):
         line = ", ".join(filter(None, [o.get("file"), f"line {o['line']}" if o.get("line") else ""]))
         where = [o.get("contract"), o.get("method"), None if o["goal"].startswith(f"{line}: ") else line, o.get("path")]
         if any(where):
             yield "  " + ", ".join(x for x in where if x)
         said = [*meaning(o)]
-        yield from (f"    {x}" for x in said)
+        yield from (f"    {short(x, False)}" for x in said)
         yield from (f"    {x}" for x in o.get("hint", "").splitlines())
         if said:
             yield "    This is open in the proof:"
-        yield from (f"    {x}" for x in o["goal"].splitlines())
+        yield from (f"    {short(x)}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
         if known:
             yield "    although this is known" + (f", and {len(known)-KNOWN} facts more that --json shows" if len(known) > KNOWN else "")
-            yield from (f"      {x}" for x in known[-KNOWN:])
+            yield from (f"      {short(x)}" for x in known[-KNOWN:])
 
 
 def explained(source):

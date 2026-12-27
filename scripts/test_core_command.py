@@ -930,6 +930,16 @@ class Text(unittest.TestCase):
             text = "\n".join(core_explain.report(core_report.report(b"s", b"c", b"r", 2**24, core_report.entry("constructor", 5), [], tactics=tactics), "out"))
             self.assertEqual("C compiler that ships with Lean" in text, tactics == "compiled")
 
+    def test_numbers_near_a_power_of_two(self):
+        big = 2**256
+        for inside, plain, text in ((True, f"(x + {big-1}) % {big} ≤ y", "(x + (2^256 - 1)) % 2^256 ≤ y"), (True, f"n < {big}", "n < 2^256"),
+                                    (True, f"n ≤ {2**64+5}", "n ≤ 2^64 + 5"), (False, f"locked {big-1} → {big-3}", "locked 2^256 - 1 → 2^256 - 3"),
+                                    (True, f"x_{big} = {10**30}", f"x_{big} = {10**30}")):
+            self.assertEqual(core_explain.short(plain, inside), text)
+        said = "\n".join(core_explain.rejection(core.Rejected("condition", f"x < {big}", "f()", assumptions=[f"y : y < {big}"])))
+        self.assertIn("    x < 2^256\n", said)
+        self.assertIn("      y : y < 2^256", said)
+
     def test_a_rejection_says_how_much_it_leaves_out(self):
         facts = [f"fact {i}" for i in range(20)]
         text = "\n".join(core_explain.rejection(core.Rejected("condition", "x < y", "f()", line=4, path="success 1", assumptions=facts)))
