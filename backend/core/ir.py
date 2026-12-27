@@ -30,7 +30,10 @@ class IRError(ValueError):
 
 
 class TooLong(IRError):
-    """No form of the contract is short enough for the chain."""
+    """No form of the contract is short enough for the chain. The shortest one has so many `bytes`."""
+    def __init__(self, text, bytes):
+        super().__init__(text)
+        self.bytes = bytes
 
 
 @contextmanager

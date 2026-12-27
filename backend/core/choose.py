@@ -186,5 +186,5 @@ def choose(build):
     *_, (_, best) = ladder(build)
     if best is None:
         raise TooLong(f"{build.program.name}: the shortest runtime has {build.shortest:,} bytes, but at most "
-                      f"{codegen.LIMIT:,} can be deployed")
+                      f"{codegen.LIMIT:,} can be deployed", build.shortest)
     return best[0]

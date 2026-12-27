@@ -1549,7 +1549,8 @@ def offspring(source, version, folder, callees, *options):
 
 def written(folder, out, second, text, example, reasons=None):
     """Writes what the compiler has made into FOLDER and returns the hints. REASONS says what an open proof has changed: `parted`
-    why no fields share a slot, and `stored` why the fields that only the constructor writes do not stand in the code."""
+    why no fields share a slot, and `stored` why the fields that only the constructor writes do not stand in the code. `long` says
+    which of both the length of the code has changed."""
     from backend.core import ir
     (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
     (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
@@ -1597,6 +1598,17 @@ def simpler(out, hints, exc):
     if fields:
         ways.append((tuple(fields), stored(fields)))
     return ways + ([(tuple(fields), parted | stored(fields))] if parted and fields else [])
+
+
+def lengthy(out):
+    """What the compiler does without because the code would be too long for the chain: the fields that only the constructor
+    writes and that have slots for this reason, and whether each field has a slot of its own."""
+    from backend.core import codegen, opt
+    from backend.core.hints import named
+    if not out.left:
+        return {}
+    fields = codegen.engraved(out.program, opt.Names()) if "fixed" in out.left else ()
+    return {"long": {"fields": sorted(named(out.program, *f) for f in fields), "apart": "packing" in out.left}}
 
 
 def changed(reasons):
@@ -1658,7 +1670,12 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         raise rejected from exc
     (folder / "source.hence").write_bytes(joined(source).encode())
     (folder / "abi.json").write_text(interface(source))
-    hints, kept, reasons = written(folder, out, second, text, example), (), {}
+    kept, reasons = (), lengthy(out)
+    hints = written(folder, out, second, text, example, reasons)
+    if reasons:
+        import core_explain     # it imports this file
+        for row in core_explain.lengthy(reasons):
+            print(f"{spec['name']}: {row}", file=sys.stderr, flush=True)
     try:
         try:
             limited = QUESTIONS if shares(out) or out.holes else 0
@@ -1674,6 +1691,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                         raise exc from None
                     continue
                 print(f"{spec['name']}: {changed(reasons)}", file=sys.stderr, flush=True)
+                reasons = reasons | lengthy(out)
                 hints = written(folder, out, *rest, example, reasons)
                 try:
                     # only the last attempt tells the user what is open, so each other one ends at the first open condition
@@ -1687,7 +1705,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         if "parted" in reasons:
             report["storage"]["apart"] = reasons["parted"]["methods"]
         report["storage"] |= reasons
-        if not apart and "parted" not in reasons and (closer := share.closer(out.program, codegen.Options(packing=True, stored=kept, fixed=bool(out.holes)), spec)):
+        if not apart and "parted" not in reasons and "packing" not in out.left and (closer := share.closer(out.program, codegen.Options(packing=True, stored=kept, fixed=bool(out.holes)), spec)):
             placed([at for row in closer for at in row["limits"]], version["files"])
             report["storage"]["closer"] = closer
         if apart:

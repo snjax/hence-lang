@@ -38,6 +38,17 @@ def left(methods, reason):
     return (", ".join(methods) or "not in a method") + f". One path asks {most} hard questions" * bool(most)
 
 
+def lengthy(storage):
+    """Why the fields have slots where the code would be too long for the chain without them."""
+    long = storage.get("long", {})
+    if fields := long.get("fields"):
+        more = f" and {len(fields) - 8:,} more" if len(fields) > 8 else ""
+        yield (f"Only the constructor could write {', '.join(fields[:8])}{more}, and still they have slots. With them in the code the contract "
+               "would be too long for the chain.")
+    if long.get("apart"):
+        yield "Each field has a slot of its own. Where fields share a slot, the contract would be too long for the chain."
+
+
 def slots(found):
     """Which fields share a storage slot, or why none does although the compiler can do that. The same for the fields in the code."""
     storage = found["storage"]
@@ -51,6 +62,7 @@ def slots(found):
         parted = storage.get("parted", {})
         fields = "; ".join(map(", ".join, parted.get("fields", ())))
         yield f"Each field has a slot of its own. Where fields share a slot{fields and f' ({fields})'}, a proof stays open: {left(storage['apart'], parted)}."
+    yield from lengthy(storage)
     if stored := storage.get("stored"):
         yield (f"Only the constructor writes {', '.join(stored['fields'])}, and still they have slots. Where they stand in the code, "
                f"a proof stays open: {left(stored['methods'], stored)}.")
