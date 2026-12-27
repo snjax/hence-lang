@@ -1446,7 +1446,10 @@ private partial def search (g : MVarId) (last? : Option (IO.Ref (Option (Nat × 
     -- what another number of the path says about this one stands around it
     else if brief && once then [(100,false,[5]),(96,false,[0,40])]
     else if short then [(48,false,[8]),(24,false,[0])]
-    else if once then [(4,false,[0]),(8,false,[8])]
+    -- A loop can finish before a later revert. Its invariant may be the only
+    -- evidence for the chosen value. Try the full local context briefly before
+    -- testing whether the entire path is impossible and repeating the search.
+    else if once then [(4,false,[0]),(8,false,[8]),(24,true,[1])]
     else if brief then [(96,false,[40,2]),(24,false,[40,200,2])]
     else if behind then [(24,true,[2]),(30,true,[200]),(1,true,[2])]
     else if optimum then [(4,false,[0]),(8,false,[8]),(4,true,[0,1,200])]
@@ -1634,7 +1637,7 @@ private def pieced (g : MVarId) : MetaM MVarId := do
   return g
 
 /-- Closes a goal over numbers with a theorem of its own, or fails with a report. `behind`, `sizes` and `own` choose
-the order of its attempts, see `search`. With `once` it makes only two for an optimum, with `short` a small one, and with `brief` a few small ones; both
+the order of its attempts, see `search`. With `once` it makes only three for an optimum, with `short` a small one, and with `brief` a few small ones; both
 `brief` and `once` begin with the facts around the numbers of the goal. -/
 def arith (goal : MVarId) (behind := false) (sizes := false) (once := false) (brief := false) (own := false) (short := false) :
     TacticM Unit :=
