@@ -148,6 +148,8 @@ class Apart(unittest.TestCase):
     def test_replay_keeps_root_search_options(self):
         pool = ROOT / "examples/core/ThreePool.hence"
         self.assertEqual(core_unproved.options(pool), dict(clock=64, apart=True, estimates=False))
+        exchange = ROOT / "examples/core/Exchange.hence"
+        self.assertEqual(core_unproved.options(exchange), dict(clock=None, apart=True, estimates=False))
         self.assertTrue(core_unproved.options(ROOT / "examples/fixed/Token.hence")["estimates"])
 
     def build(self, source, *answers, **options):
@@ -200,6 +202,19 @@ class Apart(unittest.TestCase):
         self.assertEqual(self.images, [direct])
         self.assertEqual(self.build(CUBE, [entry], estimates=False)[:2], ("open", [False]))
         self.assertEqual(self.images, [direct])
+
+    def test_a_layout_retry_keeps_the_general_search(self):
+        source = SHARED[:-2] + CUBE.split("{", 1)[1]
+        entry = {"path": "start of the loop 2.22"}
+        # First the estimate blocks a proof, then the two fields need their own slots.
+        out, tried, _ = self.build(source, [entry], [{}], None, clock=64)
+        self.assertEqual((out, tried), ("apart", [True, True, False]))
+        self.assertEqual(len(set(self.images)), 3)
+        combined = self.images[-1]
+        self.build(source, None, clock=64, estimates=False, apart=True)
+        self.assertEqual(self.images, [combined])
+        # A failed proof for the final image must still discard the package.
+        self.assertEqual(self.build(source, [entry], [{}], [{}], clock=64)[0], "open")
 
     def test_root_retry_is_only_for_the_whole_program_and_a_proof_gap(self):
         entry = {"path": "start of the loop 2.22"}

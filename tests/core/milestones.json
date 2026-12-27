@@ -91,6 +91,8 @@
       "cases": [
         {
           "source": "examples/core/Exchange.hence",
+          "apart": true,
+          "estimates": false,
           "long": true,
           "callees": {"Token": "examples/fixed/Token.hence"},
           "methods": {

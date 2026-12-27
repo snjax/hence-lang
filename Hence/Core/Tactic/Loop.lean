@@ -532,7 +532,7 @@ private partial def valued (g : MVarId) (hyps : Array (Expr × Expr)) (tests : L
         if body.hasLooseBVars then
           let cast ← mkCongrArg (.lam `y Nat.mkType body .default) (.fvar h)
           let now := body.instantiate1 (← inferType (.fvar h)).appArg!
-          new := new.push (now,mkAppN (mkConst ``Eq.mp [levelZero]) #[p,now,cast,proof])
+          new := new.push (now,mkAppN (mkConst ``Eq.mp [.zero]) #[p,now,cast,proof])
         else new := new.push (p,proof)
       valued g new rest k
     if o.isSome then return o

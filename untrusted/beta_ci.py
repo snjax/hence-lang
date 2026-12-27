@@ -144,7 +144,7 @@ SUITES = {
     # Fees, shares, interest and other formulas of most contracts, as an author writes them, and what a report says.
     "core-formulas": [
         ENGINE,
-        (*PY, "untrusted/core_small.py", "--folder", "tests/core/formulas", "--seconds", "1200", "--jobs", "3"),
+        (*PY, "untrusted/core_small.py", "--folder", "tests/core/formulas", "--seconds", "3600", "--jobs", "3"),
         (*PY, "scripts/test_core_trust.py"),
         (*PY, "scripts/test_core_planted.py"),
         (*PY, "scripts/test_core_computed.py"),

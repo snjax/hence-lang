@@ -54,11 +54,6 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "tests/core/unseen/MultiSig", "tests/core/unseen/earlier/NextD", "tests/core/unseen/Raffle",
     "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/causes/CreatedAtOnce",
     "tests/core/unseen/causes/FeeOnQuotient")}
-# Methods without an example in sources that cannot say so in their first line.
-UNCALLED = {
-    # A vote has to pass and its delay has to end first. With other contracts at the start the search finds this call. Such a
-    # search is planned, and then this line has to go.
-    "tests/core/unseen/third/Governor.hence": {"execute(uint256)"}}
 # Calls written by hand, for methods that can succeed although the search of Lean finds no call. They run and are compared like
 # its own ones, and an entry has to go as soon as the search finds a call. A report does not show them.
 NAMED = {}
@@ -190,12 +185,15 @@ class Chain:
 
     def frames(self, receipt):
         """All calls and creations of a transaction in their order, as in Expected.frames."""
-        out, todo = [], [self.trace(receipt, "callTracer")]
+        root = self.trace(receipt, "callTracer")
+        out, todo = [], [root]
         while todo:
             x = todo.pop()
             todo += reversed(x.get("calls", ()))
             made = x["type"].startswith("CREATE")
-            data = [b"" if made else bytes.fromhex(x.get(k, "0x")[2:]) for k in ("input", "output")]
+            # A nested CREATE can change its input without changing the installed code.
+            data = [bytes.fromhex(x.get(k, "0x")[2:]) if not made or (x is not root and k == "input") else b""
+                    for k in ("input", "output")]
             # The code of an upgraded contract runs at another address. Only the outer one is a call.
             if x["type"] != "DELEGATECALL" and not (made is False and int(x["to"], 16) in self.hidden):
                 out.append(("create" if made else "view" if x["type"] == "STATICCALL" else "call", *(int(x[k], 16) for k in ("from", "to")), int(x.get("value", "0x0"), 16), *data))
@@ -313,6 +311,7 @@ def replay(node, report, first, second=None, parts=()):
         else:
             me = int(receipt["contractAddress"], 16)
             said = Expected(me, plans)
+            said.creation = {p.spec["name"]: p.creation for p in parts}
             said.time = made["time"]
             good = compare(receipt, lambda: said.create(first.spec, made["sender"], args, made["value"]))
             for name, call in [(y["method"], y) for y in x["after"]] + [(goal, x)] * (not x["inside"]):
@@ -570,7 +569,7 @@ def judged(source, mark, report, parts, count):
         wrong.append("no altered image shows that the comparison notices a mistake")
     gates = {p.spec["upgradeable"]["method"] for p in parts if p.spec["upgradeable"]}     # these run in the examples of the second version
     missed = [m["signature"] for m in report["methods"] if m["example"] is None and m["signature"] not in gates]
-    known = set(mark[4].split(", ")) if mark and mark[4] else UNCALLED.get(os.path.relpath(source, ROOT), set())
+    known = set(mark[4].split(", ")) if mark and mark[4] else set()
     if set(missed) != known:
         wrong.append(f"no example of {', '.join(missed) or 'none'}, expected of {', '.join(sorted(known)) or 'none'}")
     return Result(ran, wrong, taken, missed, altered, unseen, endless, floored=node.floored)

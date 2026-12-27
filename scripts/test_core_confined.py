@@ -89,8 +89,8 @@ class Hidden(unittest.TestCase):
                 hints(out.hints)
             return out
 
-        def lowered(*args):
-            program, places = lower(*args)
+        def lowered(*args, **options):
+            program, places = lower(*args, **options)
             if transient is not None:
                 program = deepcopy(program)
                 program.families[HIDDEN] = Family(HIDDEN, fields=((HIDDEN, 256),), transient=transient)

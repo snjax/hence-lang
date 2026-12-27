@@ -122,11 +122,29 @@ ABI}
                     self.assertIn(said, e)
                     self.assertEqual("dark" in e.split("The reason:")[-1], right == "dark", e)
 
+    def outside(self, source, out, name):
+        """Check both the package reader and the independent layout check in Lean."""
+        places = out.hints["places"]
+        other = places | {name: places[name] | {"entry": 99}}
+        with self.assertRaisesRegex(ValueError, "refers to missing layout entry 99"):
+            self.certificate(out.hints | {"places": other}, source, out)
+        # The reader now stops before generating Lean. Change just this word in a
+        # well-formed certificate to exercise the second check as well.
+        original = self.certificate(out.hints, source, out)
+        _, moved, _, _ = core.ways(out.hints["layout"], places)
+        before = core.place(name, moved[name], moved)
+        after = core.place(name, moved[name] | {"entry": 99}, moved)
+        self.assertEqual(original.count(before), 1)
+        reports, errors, err = self.lean(original.replace(before, after))
+        self.assertEqual(reports, [], err)
+        self.assertIn(UNPLACED, errors)
+
     def test_tables_without_a_place(self):
         places = self.out.hints["places"]
         first, second = list(places)[:2]
         lost = {k: v for k, v in places.items() if k != first}
-        for name, other in ("lost", lost), ("outside", places | {first: {**places[first], "entry": 99}}), ("shared", places | {first: places[second]}):
+        self.outside(SOURCE, self.out, first)
+        for name, other in ("lost", lost), ("shared", places | {first: places[second]}):
             with self.subTest(name):
                 reports, errors, err = self.lean(self.certificate(self.out.hints | {"places": other}))
                 self.assertEqual(reports, [], err)
@@ -140,7 +158,8 @@ ABI}
         cases = {"all": places}
         for name, other in zip(places, ("label.0", "label.1", "label.length")):
             cases[f"{name} lost"] = {k: v for k, v in places.items() if k != name}
-            cases[f"{name} outside"] = places | {name: {**places[name], "entry": 99}}
+            with self.subTest(f"{name} outside"):
+                self.outside(TEXTS, out, name)
             cases[f"{name} shared"] = places | {name: places[other]}
         for name, other in cases.items():
             with self.subTest(name):

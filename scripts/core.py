@@ -1825,7 +1825,8 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         if address is not None and places:
             raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
 
-        def compiled(packing, stored=(), program=program, places=places):
+        def compiled(lowered, packing, stored=()):
+            program, places = lowered
             options = codegen.Options(packing=packing, stored=stored, **({} if runs is None else {"runs": runs, "search": True}))
             if address is None:
                 made = codegen.compile(program, options, places=places, library=library), None, None
@@ -1837,7 +1838,8 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                 rejected.open = [dict(method=m["signature"], goal=f"the compiler finds no gas bound: {m['gas'].get('why')}") for m in endless]
                 raise rejected
             return made
-        out, second, text = compiled(not apart)
+        lowered = program, places
+        out, second, text = compiled(lowered, not apart)
     except ir.IRError as exc:
         rejected = Rejected("unsupported" if "support" in str(exc) else "unrepresentable", str(exc))
         placed(rejected.open, version["files"])
@@ -1875,10 +1877,10 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
             for n, (direct, kept, reasons) in enumerate(ways, 1):
                 last = n == len(ways)
                 try:
-                    if direct:
-                        out, *rest = compiled(not apart, kept, *upgrade.lower(version, was, clock, estimates=False))
-                    else:
-                        out, *rest = compiled(not apart and "parted" not in reasons, kept)
+                    # Keep a change of root search for later layouts only if it compiles.
+                    candidate = upgrade.lower(version, was, clock, estimates=False) if direct else lowered
+                    out, *rest = compiled(candidate, not apart and "parted" not in reasons, kept)
+                    lowered = candidate
                 except (ir.IRError, Rejected):
                     if last:
                         raise exc from None

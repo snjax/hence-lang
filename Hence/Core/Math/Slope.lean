@@ -97,7 +97,7 @@ theorem surplus_lt {y f a b r : Nat} (e : y = f*(a-b)) (pos : 0 < r) : y < r ↔
 
 /-! The value of a test is 0 or 1. -/
 theorem bit_ite (p : Prop) [Decidable p] : (if p then 1 else 0) ≤ 1 := by split <;> decide
-theorem bit_and {a b : Nat} (h : a ≤ 1) (k : b ≤ 1) : a &&& b ≤ 1 := Nat.le_trans Nat.and_le_left h
+theorem bit_and {a b : Nat} (h : a ≤ 1) (_k : b ≤ 1) : a &&& b ≤ 1 := Nat.le_trans Nat.and_le_left h
 theorem bit_or {a b : Nat} (h : a ≤ 1) (k : b ≤ 1) : a ||| b ≤ 1 :=
   Nat.le_of_lt_succ (Nat.or_lt_two_pow (n := 1) (Nat.lt_succ_of_le h) (Nat.lt_succ_of_le k))
 theorem bit_cases {a : Nat} (h : a ≤ 1) : a = 0 ∨ a = 1 := by omega

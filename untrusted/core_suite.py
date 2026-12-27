@@ -140,7 +140,8 @@ without certified callees, libraries and upgrades. "libraries" lists the shared 
 in contracts of its own. It is a part of "contract": its gas counts in the bounds, and asking
 it does not count as a call. The theorem covers chains where its address holds exactly these
 bytes or no code, and "deployment" says what this needs. The library was proved only for
-arguments within "bounds", and "depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
+arguments within "bounds". An empty list on a method means every argument in its ABI domain is covered.
+"depth" says when it cannot be called at all. "premises" lists the stated behavior of contracts that nobody verified, as
 "assumptions" of the exported specification shows it. "line" is the line that declares the assumption, and
 "contract" is the one that makes it. A callee known
 only by its interface adds no premise. "readings" lists the conditions of the source, and the values that multiply a rounded quotient, that are read with more
@@ -781,8 +782,18 @@ def check_package(report, package, source, limit, premises=(), others=()):
          f"report binds the libraries {libraries}, expected {places}")
     for row in libraries:
         need(row["sourceSha256"] == sha256((folder / "source.hence").read_bytes()).hexdigest(), "report names another source of the library")
-        need(row["calls"] and row["methods"] and all(m["gas"] and m["bounds"] for m in row["methods"]) and row["bounds"] and row["depth"],
+        methods = row["methods"]
+        need(row["calls"] and methods and all(m["gas"] > 0 for m in methods) and row["bounds"] and row["depth"],
              "report does not say how far the library was proved")
+        # A proved law of True has no text. Only accept that for unrestricted methods.
+        requirements = json.loads((folder / "hints.json").read_text())["requires"]
+        restricted = {r["signature"]: bool(r["law"]) for r in requirements}
+        need(len(methods) == len(requirements) == len(restricted) and {m["signature"] for m in methods} == restricted.keys(),
+             "report does not cover the library methods")
+        for method in methods:
+            bounds = method.get("bounds")
+            need(isinstance(bounds, list) and all(isinstance(b, str) and b.strip() for b in bounds)
+                 and bool(bounds) == restricted[method["signature"]], f"wrong library bounds for {method['signature']}")
         need(any(x["callee"] == row["name"] and x["condition"] for x in report.get("deployment", [])),
              "report does not say what it needs of the account of the library")
         need(report["example"].get("asks"), "no call is known to succeed in which the library answers")

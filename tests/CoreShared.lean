@@ -48,7 +48,7 @@ simpler in the caller, and it may have no name there. The condition is still the
 
 /-- A path that arrives at a loop with these words. -/
 def arrival (path : List Fact) (vars : Nat) (now : List W) : Leaf :=
-  ⟨{path, vars},.fault,[],
+  ⟨{path, vars},.fault,.parts [],
     some (.start {pc := 0, vars := [], args := [], law := .rel .lt (.arg 0) (.arg 1), rank := .num (.lit 0), bound := 0, price := 0} now)⟩
 
 /-- The function takes `x` for the index 0 and `y` for the others, without a jump. -/
@@ -59,12 +59,12 @@ def caller (path : List Fact) (word : W) : Leaf := arrival path 11 [.var 7,.var 
 
 -- the index is not 0, so the product is 0 and has no name
 example : ((caller [.test (.var 9) true] (.lit 0)).guess chosen).isSome := by native_decide
--- the index is 0, so the second factor is 1
-example : ((caller [.name 10 (.bin .mul (.bin .xor (.var 7) (.var 8)) (.lit 1)),.test (.var 9) false] (.var 10)).guess chosen).isSome := by
+-- The index is 0, so W.resolve drops the factor of 1 before naming the word.
+example : ((caller [.name 10 (.bin .xor (.var 7) (.var 8)),.test (.var 9) false] (.var 10)).guess chosen).isSome := by
   native_decide
 -- the caller does not know the index
 example : ((caller [] (.lit 0)).guess chosen).isNone := by native_decide
-example : ((caller [.name 10 (.bin .mul (.bin .xor (.var 7) (.var 8)) (.lit 1))] (.var 10)).guess chosen).isNone := by native_decide
+example : ((caller [.name 10 (.bin .xor (.var 7) (.var 8))] (.var 10)).guess chosen).isNone := by native_decide
 -- it knows the opposite
 example : ((caller [.test (.var 9) false] (.lit 0)).guess chosen).isNone := by native_decide
 

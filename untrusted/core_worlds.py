@@ -86,6 +86,7 @@ class Packages(pool.Worlds):
         """Every sender has enough."""
 
     def creates(self, spec, out):
+        self.ref.creation[spec["name"]] = out.creation
         self.ref.plans[spec["name"]], self.known[spec["name"]] = examples.placed(spec, out.hints), out
 
     def child(self, a, spec, out):

@@ -36,7 +36,8 @@ example : verified.contract.Ticks (2^{OTHER} - 1) :=
 example {{me : World.Address}} {{j k : World.Execution.State}} (h : Between me (verified.contract.Keeps me) verified.contract.Ticks j k) :
     Sound.blockTime k < 2^{OTHER} := h.time.1 {OTHER} rfl
 example (init : EVM.Bytes) (need : Nat) (h : Succession.Guarantee verified.contract init need) :
-    verified.contract.base.whole.Pledge init need verified.contract.course .first verified.contract.Keeps verified.contract.Ticks := h.lives
+    verified.contract.base.whole.Pledge init need verified.contract.course .first
+      (fun _ _ => True) verified.contract.Keeps verified.contract.Ticks := h.lives
 """
 # A new transaction of a family finds a block time that every member allows.
 FAMILY = f"""

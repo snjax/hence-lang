@@ -216,7 +216,7 @@ class Mutants(unittest.TestCase):
         code, _, last = self.run_with(every("gt", "eq"), "--clock", "64", source=later)
         self.assertEqual((code, last["mutants"]), (1, 0))
         lower = core.upgrade.lower
-        with patch.object(core.upgrade, "lower", lambda version, was=None, clock=None: lower(version, was)):
+        with patch.object(core.upgrade, "lower", lambda version, was=None, clock=None, **kw: lower(version, was, **kw)):
             with patch.object(core_mutants, "execute", noted):
                 code, _, last = self.run_with(every("gt", "eq"), "--clock", "64", source=later)
             self.assertEqual((code, last["mutants"], last.get("equal", 0)), (0, 1, 1))

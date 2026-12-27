@@ -428,6 +428,11 @@ def encoded(inputs, values, rng=None):
         at = sum(width) + tails.get(i, 0)
         if wild and kind == "string" and rng.random() < 0.1:
             at = rng.choice([0, at + 1, 2**64 - 1, 2**64, 2**64 + at, WORD - 4, WORD - 32])
+        if match := re.fullmatch(r"bytes([1-9]|[12][0-9]|3[0-2])", kind):
+            # Fixed bytes occupy the most significant end. Keep a bad argument
+            # invalid by setting a padding bit if the value does not fit.
+            bits = 8 * int(match[1])
+            value = (value << (256 - bits)) | int(bits < 256 and not 0 <= value < 1 << bits)
         head += (at if kind == "string" else value % 2**(8 * width[i])).to_bytes(width[i], "big")
     return head + behind
 

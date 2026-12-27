@@ -81,7 +81,7 @@ STATEMENTS = {
 HITS = dict(Lasts=(1, 6), SameTokenPool=(1, 5), Covered=(1, 6), Curve=(1, 6),
             NoLoss=(1, 8), ManyVictims=(1, 7), Toll=(1, 4), NoInflation=(1, 3),
             Desk=(2, 3), Owed=(1, 6), Gifted=(2, 4))
-BUDGET = dict(NoLoss=60_000, Desk=3_000, Gifted=5_000, GiftedOk=5_000)
+BUDGET = dict(NoLoss=60_000, Toll=60_000, Desk=3_000, Gifted=5_000, GiftedOk=5_000)
 
 def options(name, seed, positive=True):
     limit = BUDGET.get(name, 0)
@@ -395,7 +395,9 @@ contract Own {
 """)
         code, out = lean(f"""set_option hence.refute.seconds 6
 hence_import Own from "{folder}/Own.hence"
-theorem once (h : Life Own.spec) (first : h.calls.map (·.paid) = [1,0]) : h.now.got ≤ 1 := by sorry
+-- Fix the outside balances too. Anyone can otherwise send ether between the calls.
+theorem once (h : Life Own.spec) (first : h.calls.map (·.paid) = [1,0])
+    (cash : h.calls.map (·.ctx.balance) = [1,1]) : h.now.got ≤ 1 := by sorry
 hence_refute "once"
 """)
     rows = [json.loads(x.split("hence-searched ",1)[1]) for x in out.splitlines() if "hence-searched " in x]

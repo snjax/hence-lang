@@ -152,6 +152,7 @@ if args.action == "build":
         (package / "library/source.hence").write_text("contract Shared")
         (package / "library/hints.json").write_text(json.dumps(dict(
             name="Shared", methods=[dict(signature="solve(uint256)")],
+            requires=[dict(signature="solve(uint256)", law=[] if FAULT == "whole-domain" else [["<", ["arg", 0], 2**200]])],
             **{{k: dict(size=len(LIBRARY), sha256=digest(LIBRARY)) for k in ("creation", "runtime")}})))
     (package / "source.hence").write_text(source)
     (package / "creation.hex").write_text("0x" + creation.hex())
@@ -232,6 +233,10 @@ libraries = [dict(contract="Sample", name="Shared", address=f"{{place:#042x}}", 
                   creationSha256=digest(LIBRARY), runtimeSha256=digest(LIBRARY), calls=1, bounds="" if FAULT == "unlimited-library" else "stated",
                   depth="stated", methods=[dict(signature="solve(uint256)", gas=9, bounds=["a < 2^200"])])] if place is not None else []
 deployment = [dict(contract="Sample", callee="Shared", condition="stated") for _ in libraries]
+if libraries and FAULT in ("whole-domain", "hidden-bound"):
+    libraries[0]["methods"][0]["bounds"] = []
+if libraries and FAULT == "missing-bounds":
+    del libraries[0]["methods"][0]["bounds"]
 if FAULT == "unbound-library":
     libraries = []
 if FAULT == "unexplained-library":
@@ -739,7 +744,9 @@ class Gate(unittest.TestCase):
             "credit, runs 1", f"credit, runs 2, library {7:#042x}",
             *(f"library {x}" for x in ("stops", "reverts", "is invalid", "subtracts instead of adding",
                                        "at another address", "is missing")), "failed library call 1 is ignored"])
-        for fault, message in (("deaf", "did not change the code"), ("unbound-library", "report binds the libraries"),
+        self.run_suite("whole-domain")
+        for fault, message in (("hidden-bound", "bounds"), ("missing-bounds", "bounds"),
+                               ("deaf", "did not change the code"), ("unbound-library", "report binds the libraries"),
                                ("unlimited-library", "how far the library was proved"), ("silent-library", "in which the library answers"),
                                ("unexplained-library", "needs of the account of the library"), ("blames-caller", "for a fault in")):
             with self.subTest(fault), self.assertRaisesRegex(core_suite.Failure, message):

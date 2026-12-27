@@ -281,7 +281,8 @@ def decoded(slots, data):
     if len(data) < sum(64 if s["abi"].startswith("(") else 32 for s in flat):
         return None
     for s in flat:
-        if s["abi"] == "string":
+        abi = s["abi"].split("[")[0]
+        if abi == "string":
             start = word(at)
             if start >= 1 << 64 or start+32 > len(data):
                 return None
@@ -289,11 +290,11 @@ def decoded(slots, data):
             if size > s["type"][1] or start+32+size > len(data):
                 return None
             out.append(counted(data[start+32:start+32+size]))
-        elif s["abi"].startswith("("):
+        elif abi.startswith("("):
             out.append(word(at) << 256 | word(at+32))
             at += 32
-        elif s["abi"].startswith("bytes") and s["abi"] != "bytes32":
-            behind = 256-8*int(s["abi"][5:])
+        elif abi.startswith("bytes") and abi != "bytes32":
+            behind = 256-8*int(abi[5:])
             out.append(MAX if word(at) % (1 << behind) else word(at) >> behind)
         else:
             out.append(word(at))

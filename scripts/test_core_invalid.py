@@ -101,15 +101,15 @@ def early(code):
     return [pc + 1 for pc, name, _ in disassemble(code) if name == "jumpdest" and code[pc + 1:pc + 4] == NOTHING][:1]
 
 
-LOST = end("invalid", INVALID)
+LOST, TRAP = end("invalid", INVALID), end("trap", INVALID)
 FIRST, SECOND = "    require i < 5 else invalid\n", "    require v < 100 else \"large\"\n"
 # name, source, changes of the code, whether it verifies
 CASES = [
     ("INVALID where the source says so", CELLS, [LOST], True),
     ("INVALID after a call where the source says so", QUOTES, [LOST], True),
-    # the code of `ratio` stands first
+    # Give the exception a distinct marker so layout and shared revert blocks do not matter.
     ("INVALID in one method and a text in the other", CELLS.replace("5 else invalid", '5 else "invalid"'),
-     [put(lambda c: blocks(c, "invalid")[:1], INVALID)], True),
+     [TRAP], True),
     ("the code reverts without data instead", CELLS, [end("invalid", NOTHING)], False),
     ("the code reverts with a text instead", CELLS, [], False),
     ("the code reverts without data after a call instead", QUOTES, [end("invalid", NOTHING)], False),
@@ -131,7 +131,10 @@ def package(source, changes, folder):
     folder.mkdir()
     texts, wanted = folder / "texts.hence", folder / "wanted.hence"
     original = CELLS if "contract Cells" in source else source
-    texts.write_text(original.replace("else invalid", 'else "invalid"'))
+    if TRAP in changes:
+        texts.write_text(source.replace("else invalid", 'else "trap"'))
+    else:
+        texts.write_text(original.replace("else invalid", 'else "invalid"'))
     wanted.write_text(source)
     out = folder / "package"
     malicious.compiled(texts, out, malicious.Attack("none"), [])

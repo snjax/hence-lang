@@ -192,6 +192,12 @@ class Computed(unittest.TestCase):
             text, call = source.read_text(), "    call visitor.ring() during (deposit, left)\n"
             self.assertIn("    idle -= amount\n" + call, text)
             late.write_text(text.replace("    idle -= amount\n" + call, call + "    idle -= amount\n"))
+            with self.assertRaisesRegex(core.Rejected, "already changed idle"):
+                lowered(late)
+            # Keep the read in the callback's scope, before the deferred debit.
+            block = call + '    require idle <= 900000 else "Too much is left"\n'
+            self.assertIn("    idle -= amount\n" + block, text)
+            late.write_text(text.replace("    idle -= amount\n" + block, block + "    idle -= amount\n"))
             self.refused(late)
 
     def refused(self, source):

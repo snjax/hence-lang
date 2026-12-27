@@ -2197,6 +2197,12 @@
  "tests/core/theorems/ordinary/CollectorOver.hence": [
   "12 proved"
  ],
+ "tests/core/theorems/ordinary/ExtraFee.hence": [
+  "4 refuted"
+ ],
+ "tests/core/theorems/ordinary/FeeTransfer.hence": [
+  "4 refuted"
+ ],
  "tests/core/theorems/ordinary/Greedy.hence": [
   "18 proved"
  ],

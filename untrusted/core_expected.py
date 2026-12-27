@@ -70,6 +70,7 @@ class Expected(World):
     def __init__(self, me, plans):
         super().__init__()
         self.me, self.plans = me, plans
+        self.creation = {}
         self.frames, self.nonces, self.rest, self.taken, self.step = [], {}, {}, 0, None
 
     # --- Transactions. A Revert or Stuck says why the specification does not allow one ---
@@ -101,12 +102,13 @@ class Expected(World):
     # --- The parts of the interpreter that differ ---
 
     def deploy(self, spec, sender, *args, value=0):
-        address = self.me
+        address, data = self.me, b""
         if sender in self.at:
+            data = self.creation[spec["name"]] + stock_test.encoded(spec["constructor"]["inputs"], args)
             nonce = self.nonces.get(sender, 1)
             self.nonces[sender], address = nonce + 1, interp.create_address(sender, nonce)
         self.next = address - 1
-        self.frames.append(("create", sender, address, value, b"", b""))
+        self.frames.append(("create", sender, address, value, data, b""))
         return super().deploy(spec, sender, *args, value=value)
 
     def message(self, sender, address, name, args, value):

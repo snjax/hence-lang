@@ -13,6 +13,10 @@ and [limits](docs/limits.md). Lean can rely on native computations and on
 answers from Z3 and cvc5. A proof concerns the stated specification, environment
 and dependencies. There has been no independent audit.
 
+This prerelease uses the recorded unseen projects and the two rehearsal
+projects. The release decision accepts the absence of a fresh independent
+round with a new author.
+
 ## Changes
 
 * **Language and CLI.** A relation needs at least one scalar key. Fixed
@@ -29,7 +33,8 @@ and dependencies. There has been no independent audit.
 * **Exact choices.** A trial value is useful only if two exact inequalities
   certify the boundary. A miss runs the general search on chain. At build
   time, an open loop proof can trigger a second compilation without trial
-  rounds. A new image starts a fresh verification. A counterexample, a
+  rounds. Later attempts with a different storage layout keep that search
+  if it compiled. Each new image starts a fresh verification. A counterexample, a
   short run or a request for a subset of the paths cannot trigger that
   retry. See [the gas guide](docs/little-gas.md#when-the-price-is-a-root).
 * **Existing code.** WETH9 built with Solidity 0.4.19 was recovered from
@@ -87,6 +92,13 @@ less. Solar still saves gas on both histories. The packed candidate from
 `f7865328d` matched the observed results on both histories but lacks a full
 proof. Alpha.3 differs in rounding, so its gas figures are excluded.
 
+There is one tradeoff in the [compiler comparison](scripts/core_prices.py).
+With a separate slot per field and no clock limit, sharing code cuts the
+runtime from 10,231 to 9,059 bytes compared with disabling outlining.
+The upper bound for `stop_ramp_A()` rises from 92,678 to 99,015 gas (+6.8%).
+The release build has a 64-bit clock. Its bound is 98,621 and the largest
+measured frame for that method used 23,921 gas.
+
 The [regression check](docs/gas.md#3pool-regression-check) binds receipts
 to the actual verified packages, checks the histories and all four
 [budgets](bench/core/pool-gas.json) and compares each frame with its gas bound.
@@ -118,14 +130,12 @@ products. The exact tests still decide whether the estimate is usable.
 
 ## Reproduction
 
-The three runs of `python3 -B untrusted/core_small.py --part K/3 --jobs 5`
-used K = 1, 2 and 3. All 353 positive cases verified and all 80 expected
-refusals matched. The suite excludes 12 cases marked open. It started at
-`c33dc2578`. The local run picked up the change to single-word estimates
-before it reached StablePerShare and Uneven. A separate run using the
-code in `f7865328d` verified all four affected examples (TwoLevels,
-LevelOfThree, StablePerShare and Uneven) and checked their refusal
-labels. `lake env lean tests/CoreSearch.lean` passed.
+The small-contract suite ran in three parts during release preparation. All 353 positive
+cases verified and all 80 expected refusals matched. The suite excludes
+12 cases marked open. The release workflow reruns these cases on the
+tagged source. For Exchange in the slice milestone, the general root search
+and separate storage slots also give a complete proof without limiting
+the block time.
 
 The installed CLI passed the offline test, including an edited contract,
 an altered package, a Lean theorem, a counterexample and two linked

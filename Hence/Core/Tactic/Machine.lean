@@ -112,8 +112,8 @@ structure Found where
   /-- Variables whose equations belong to the sequence. -/
   used : List FVarId
 
-theorem flag_no {p : Prop} [Decidable p] (h : ¬p) : 0 = EVM.flag p := by rw [EVM.flag,if_neg h]
-theorem flag_yes {p : Prop} [Decidable p] (h : p) : 1 = EVM.flag p := by rw [EVM.flag,if_pos h]
+theorem flag_no {p : Prop} [Decidable p] (h : ¬p) : 0 = EVM.flag p := by rw [EVM.flag, ite_eq_right h]
+theorem flag_yes {p : Prop} [Decidable p] (h : p) : 1 = EVM.flag p := by rw [EVM.flag, ite_eq_left h]
 
 /-- An operation of which only its value `n` is left, because the facts decide a test: a proof of `n = p`, and the condition
 that remains if `p` is the test itself. The facts can say that a number is below `2^128`, and then the first operations of
