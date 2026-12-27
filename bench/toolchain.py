@@ -26,6 +26,11 @@ TOOLS = {
         "1.4.4+05794498", "05ee0cf1758024ea5e23dae562d92955ace205ab299091a43d2fa5bdeb6933bd",
         "https://github.com/foundry-rs/foundry/releases/download/v1.4.4/foundry_v1.4.4_linux_amd64.tar.gz",
         "anvil", "22ba110a40e4de7791b007b08284e7b038c6bd4ce141b7ac34b5accec04f71a4"),
+    # For the commands on docs/after-verified.md. No comparison uses it.
+    "cast": (
+        "1.4.4+05794498", "d55f540256f0dd8b940a125d435919948a5e8c140262e9923067cbfa95ef2970",
+        "https://github.com/foundry-rs/foundry/releases/download/v1.4.4/foundry_v1.4.4_linux_amd64.tar.gz",
+        "cast", "22ba110a40e4de7791b007b08284e7b038c6bd4ce141b7ac34b5accec04f71a4"),
 }
 
 
@@ -58,8 +63,8 @@ def install(names=None):
 
 
 def activate(names=None):
-    """Verify the requested tools before use. Full comparisons require every tool by default."""
-    selected = TOOLS if names is None else {name: TOOLS[name] for name in names}
+    """Verify the requested tools before use. Full comparisons require every tool but cast by default."""
+    selected = {name: TOOLS[name] for name in ([x for x in TOOLS if x != "cast"] if names is None else names)}
     for name, (_, digest, *_) in selected.items():
         verify(BIN / name, digest)
     os.environ["PATH"] = str(BIN) + os.pathsep + os.environ["PATH"]

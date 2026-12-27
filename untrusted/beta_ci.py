@@ -16,6 +16,7 @@ import core_solvers
 ROOT = Path(__file__).resolve().parents[1]
 PY = (sys.executable, "-Bu")
 ANVIL = (*PY, "bench/toolchain.py", "--only", "anvil")
+CAST = (*PY, "bench/toolchain.py", "--only", "anvil", "--only", "cast")
 # GitHub ends a job after six hours. These milestones have several jobs. One builds and proves the packages of the milestone,
 # the others wait for it and divide the checks. `summary` accepts them only together. The numbers are a guess until each has
 # run on GitHub.
@@ -186,7 +187,7 @@ SUITES = {
     # commands on the pages take eleven minutes, so a push does not wait for them.
     "core-docs": [ENGINE, (*PY, "scripts/test_core_docs.py"), (*PY, "scripts/test_core_gas_page.py"), (*PY, "scripts/test_core_messages.py"),
                   (*PY, "scripts/test_core_cli.py")],
-    "core-docs-proofs": [ENGINE, (*PY, "scripts/test_core_docs.py", "--prove", "--proofs", "2")],
+    "core-docs-proofs": [ENGINE, CAST, (*PY, "scripts/test_core_docs.py", "--prove", "--proofs", "2")],
     # The example calls of every contract, on Anvil with the promised gas and in the interpreter of specifications.
     "core-chain": [ENGINE, ANVIL, (*PY, "untrusted/test_core_altered.py"), (*PY, "scripts/test_core_examples.py", "--jobs", "4"),
                    (*PY, "scripts/test_core_forks.py")],
@@ -270,7 +271,7 @@ def run(suite, commands, out, archive=None, expected=None):
         tmp.replace(target)
 
     env = os.environ.copy()
-    if ANVIL in commands:
+    if ANVIL in commands or CAST in commands:
         env["PATH"] = str(ROOT / ".work/bench") + os.pathsep + env["PATH"]
     for i, row in enumerate(report["stages"]):
         log = out / f"{suite}-{i}.log"
