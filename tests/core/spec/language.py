@@ -300,6 +300,7 @@ def inside(r, below={}):
 
 NAMES = ["a", "b", "x1", "Total", "value", "from", "to", "of", "pay", "min", "max", "sum", "uint256", "product", "nondecreasing"]
 NUMBERS = ["0", "1", "10000", "0x1F", "0x" + "Ab" * 20]
+SAMPLES = {"name": NAMES, "number": NUMBERS, "reserved": sorted(RESERVED), "string": ['""', '"to few"', '"let"']}
 
 
 def text(rng, rule="File", size=60, seen=None):
@@ -318,7 +319,7 @@ def text(rng, rule="File", size=60, seen=None):
             if r[1] in SYNTAX:
                 go(SYNTAX[r[1]], room)
             else:
-                out.append(rng.choice(NAMES if r[1] == "name" else NUMBERS if r[1] == "number" else ['""', '"to few"', '"let"']))
+                out.append(rng.choice(SAMPLES[r[1]]))
         elif kind == "but":
             before = len(out)
             go(r[1], room)

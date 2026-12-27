@@ -19,7 +19,9 @@ from language import MARKS, NAMES, RESERVED, ROOT, SYNTAX, accepts, branches, pa
 from test_grammar import ask
 import core_quick
 
-CHARACTERS = ["a", "x", "0", "9", "_", '"', "/", "//", "\n", " ", "\t", "\r\n", "let", "0x", "sum", "é", "~", "$", "&", "|", *MARKS]
+# Keep the mapping from a seed to test inputs independent of Python's hash seed.
+REPLACEMENTS = [*sorted(MARKS), *sorted(RESERVED), *NAMES, "7"]
+CHARACTERS = ["a", "x", "0", "9", "_", '"', "/", "//", "\n", " ", "\t", "\r\n", "let", "0x", "sum", "é", "~", "$", "&", "|", *sorted(MARKS)]
 
 
 # The sources that the reader has to refuse, with a part of its reason. Those of tests/core/unseen are kept as their authors wrote them.
@@ -85,9 +87,9 @@ def changed(rng, xs):
         if kind == 0:
             del xs[k]
         elif kind == 1:
-            xs.insert(k, rng.choice([*xs, *MARKS, *RESERVED, *NAMES, "7", "0x", "3x", '"s"']))
+            xs.insert(k, rng.choice([*xs, *REPLACEMENTS, "0x", "3x", '"s"']))
         elif kind == 2:
-            xs[k] = rng.choice([*xs, *MARKS, *RESERVED, *NAMES, "7", '"s"'])
+            xs[k] = rng.choice([*xs, *REPLACEMENTS, '"s"'])
         elif kind == 3 and k + 1 < len(xs):
             xs[k], xs[k + 1] = xs[k + 1], xs[k]
         else:
@@ -141,6 +143,12 @@ def check(count=3000, seed=1):
     if broken > made // 20:
         failures.append(f"{broken} of {made} random texts do not belong to the grammar")
     failures += [f"no random text has {show(x)} of {name}" for name, x in branches() if id(x) not in seen]
+    # Both ABI alias positions admit keywords, except for the constructor.
+    for alias in [*sorted(RESERVED), "constructorX"]:
+        for item in (f"view {alias} = 0", f"f as {alias}()"):
+            tokens = compare("ABI alias", "contract C { abi { " + item + " } }")
+            if accepts(tokens) != (alias != "constructor"):
+                failures.append(f"unexpected ABI name rule for {item}")
     used, files = set(), 0
     found = list(sources())
     for (name, source), wrong in zip(found, ask([{"path": str(ROOT / name)} for name, _ in found])):

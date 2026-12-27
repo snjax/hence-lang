@@ -125,7 +125,7 @@ Signature   = ( "event" name | name [ "." name ] [ "as" Outside ] | "constructor
             | name Types "=" "upgrade" .
 Types       = "(" [ [ "indexed" ] ABIType { "," [ "indexed" ] ABIType } [ "," ] ] ")"
               [ ":" ( Word | "(" [ ABIType { "," ABIType } [ "," ] ] ")" ) ] .
-Outside     = name | reserved .                                    // Every word except constructor
+Outside     = name | ( reserved - "constructor" ) .
 Word        = name [ "[" number "]" ] [ "?" ] .
 ABIType     = Word | "(" name "," name ")" .
 ```
