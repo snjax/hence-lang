@@ -49,6 +49,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 | --- | --- |
 | `--runs N` | The number of calls that you expect for each deployment. A small number gives short code, and a large one cheap calls. A contract of more than 1,000 instructions can get shorter code by it if fields stand in the code, and the report says when this is worth a try. |
 | `--apart` | Gives each field a storage slot of its own. By default small fields can share a slot, and if a proof stays open that way, `build` starts again with a slot for each field. If that does not help, it does the same with the fields that only the constructor writes, which otherwise stand in the code. For a long contract of which you know this already, the option saves the first attempt. It holds for this contract and not for those that it creates |
+| `--no-estimates` | Start directly with the general root search for higher-degree constraints. This can simplify a proof. The exact inequalities still decide the result. |
 | `--library ADDRESS` | Moves shared mathematics to a second contract at this address. The folder `library` in the package holds its code |
 | `--example JSON` | A creation that succeeds, if the search finds none, such as `{"arguments": [1, 2], "value": 0, "sender": 5, "time": 1800000000}`. See [State](reference/state.md#a-contract-that-can-exist) |
 | `--callee SOURCE PACKAGE` | The package of another contract. You need it once for each contract that the source calls as `certified` or replaces, and for those that these need in turn. For a contract that the source creates it is optional, because `build` makes that package itself |
@@ -65,7 +66,7 @@ The report lists the most gas that each method needs, the reasons to revert that
 
 `hence verify SOURCE PACKAGE` proves everything again and trusts nothing in the package. Supply the source that you reviewed yourself, since the command reads the expected behavior from that file alone. The copy in the package could describe another contract. Even a changed space makes `verify` refuse the package.
 
-It takes the options of `build`, except `--runs`, `--apart`, `--library` and `--example`, which the package keeps. `--callee`, `--clock` and `--block-gas-limit` are a part of what is proved. Give the same callees as for `build`. The code can rely on `--clock`, so give a package that was built with it the same number or a lower one. Choose the limits that you rely on.
+It takes the options of `build`, except `--runs`, `--apart`, `--no-estimates`, `--library` and `--example`, which the package keeps. `--callee`, `--clock` and `--block-gas-limit` are a part of what is proved. Give the same callees as for `build`. The code can rely on `--clock`, so give a package that was built with it the same number or a lower one. Choose the limits that you rely on.
 
 A script that has to be sure asks for both, exit code 0 and `"status": "verified"` in the output of `--json`:
 

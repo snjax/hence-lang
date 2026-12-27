@@ -186,6 +186,15 @@ class Apart(unittest.TestCase):
         # The second image must fail too if its proof stays open.
         self.assertEqual(self.build(CUBE, [entry], [entry])[:2], ("open", [False, False]))
 
+    def test_direct_search_is_the_same_image_as_the_proved_retry(self):
+        entry = {"path": "start of the loop 2.22"}
+        self.build(CUBE, [entry], None)
+        direct = self.images[-1]
+        self.assertEqual(self.build(CUBE, None, estimates=False), ("apart", [False], ""))
+        self.assertEqual(self.images, [direct])
+        self.assertEqual(self.build(CUBE, [entry], estimates=False)[:2], ("open", [False]))
+        self.assertEqual(self.images, [direct])
+
     def test_root_retry_is_only_for_the_whole_program_and_a_proof_gap(self):
         entry = {"path": "start of the loop 2.22"}
         for extra in ({"short": True}, {"example": "a call"}, {"contract": "Other"}, {"path": "success 2.22"}):

@@ -4302,6 +4302,7 @@ These words and files are for [contracts that somebody else has compiled](existi
 | `--library is for build, the package keeps it` | `verify` reads the address from the package |
 | `--example is for build, the package keeps it` | `verify` reads the example from the package |
 | `--apart is for build, the package keeps it` | The places of the fields are in `hints.json`, and `verify` reads them there |
+| `--no-estimates is for build, the package keeps it` | The package already contains the selected root search. Omit this flag from `verify`. |
 | `--runs is a positive number for build` | How many calls you expect. A small number gives short code, and a large one cheap calls |
 | `--jobs is a number from 1 to 64` | How many paths of a method are proved at the same time |
 | `--memory is a number of gigabytes from 3 on` | The engine alone takes 2 |

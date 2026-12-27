@@ -127,6 +127,7 @@ class Measurement(unittest.TestCase):
         for name, options in built:
             source = next(x for x in core_packages.CASES if x.endswith(f"/{name}"))
             self.assertEqual("--apart" in options, core_packages.CASES[source].get("apart", False), name)
+            self.assertEqual("--no-estimates" in options, not core_packages.CASES[source].get("estimates", True), name)
 
     def test_a_stored_report_replaces_the_verifier(self):
         report = json.loads(subprocess.run([sys.executable, "-B", "-c", self.driver(), "verify", self.package / "source.hence", self.package],

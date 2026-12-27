@@ -175,7 +175,8 @@ alone cannot exclude. untrusted/core_cases.py compares both with the source.
 source. It must meet the same expectations with other bytes.
 
 "apart": true builds every package of the case with --apart, for a contract whose proof
-stays open where fields share a slot.
+stays open where fields share a slot. "estimates": false selects --no-estimates to
+start with the general root search on every part of a long proof.
 
 "upgradeable" and "upgrade" repeat what the report has to say there, without the
 gas and the text. An edit with the expectation "upgrade" leaves both versions correct and only
@@ -318,7 +319,7 @@ def load(path=MANIFEST):
                  f"{case['source']}: state the least gas of some methods")
             for expect in ("stale", "undeclared"):
                 need(any(e["expect"] == expect for e in case["edits"]), f"{case['source']}: no {expect} control")
-            for name in "long", "apart":
+            for name in "long", "apart", "estimates":
                 need(type(case.get(name, False)) is bool, f"{case['source']}: {name} must be true or false")
             need(not case.get("long") or not case.keys() & {"upgradeable", "upgrade"}, f"{case['source']}: a contract with upgrades is always checked as a whole")
             for item in case["edits"]:
@@ -980,8 +981,8 @@ class Packages:
 
 
 def layout(case):
-    """The option of build that a case names for its storage."""
-    return ("--apart",) if case.get("apart") else ()
+    """Use the same compiler choices for the initial check, each shard and the gas replay."""
+    return (("--apart",) if case.get("apart") else ()) + (() if case.get("estimates", True) else ("--no-estimates",))
 
 
 class Drafts(Packages):

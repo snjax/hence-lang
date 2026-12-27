@@ -1656,7 +1656,7 @@ def limits(parser, args):
         parser.error("--block-gas-limit is a number from 21000, which is the least that a transaction costs, to 2^32")
 
 
-def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None, apart=False):
+def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None, apart=False, estimates=True):
     if os.path.lexists(package):    # also a link that leads nowhere
         free = next(x for n in itertools.count(2) if not os.path.lexists(x := package.with_name(f"{package.name}-{n}")))
         raise FileExistsError(f"{package} exists, and a build never overwrites anything. Choose a new folder, for example {free}")
@@ -1665,7 +1665,7 @@ def build(source, package, limit, callees=(), first=False, clock=None, runs=None
         folder = Path(tmp) / "package"
         folder.mkdir()
         try:
-            report = made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart)
+            report = made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart, estimates)
         except Partial:
             stored(folder, package)
             raise
@@ -1795,7 +1795,7 @@ def changed(reasons):
             + ("Each field gets a slot of its own now, which --apart does at once" if "stored" not in reasons else "Each of them gets a slot now"))
 
 
-def made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart=False):
+def made(source, folder, limit, callees, first, clock, runs, address, example, scope, apart=False, estimates=True):
     """Fills the empty FOLDER with the package of SOURCE and verifies it. With APART no fields share a storage slot."""
     from backend.core import choose, codegen, ir, placement, share
     version = json.loads(specification(source.resolve(), "--version"))
@@ -1808,7 +1808,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
             if before is None:
                 raise needed(spec["name"], "replaces", old)
             was = json.loads((before / "hints.json").read_text())
-        program, places = upgrade.lower(version, was, clock)
+        program, places = upgrade.lower(version, was, clock, estimates=estimates)
         # A contract creates others with the bytes of their packages.
         library = {json.loads(specification(path.resolve()))["name"]: SimpleNamespace(creation=read_image(folder / "creation.hex"))
                    for path, folder in offspring(source, version, folder / "created", callees, limit, first, clock)}
@@ -1861,7 +1861,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
             ways = [(False, kept, why) for kept, why in simpler(out, hints, exc)]
             # An estimate and its neighbours add branches to the proof at loop entry. Try the general
             # search on the same layout first. Never change the search for a subset of its paths.
-            if not scope and out.program.estimated and any(
+            if estimates and not scope and out.program.estimated and any(
                 row.get("reason") == "condition" and not row.get("contract") and (row.get("path") or "").startswith("start of the loop ")
                 for row in exc.open):
                 ways.insert(0, (True, (), {}))
@@ -1969,6 +1969,8 @@ def main(argv=None, command=None):
                         help="how much memory Lean may use for a proof (default: what is free, but at least three quarters of the whole)")
     parser.add_argument("--runs", type=int, metavar="N",
                         help="build: calls expected per deployment, few for short code and many for cheap calls")
+    parser.add_argument("--no-estimates", action="store_true",
+                        help="build: use the general root search directly, skipping trial values")
     parser.add_argument("--apart", action="store_true",
                         help="build: a storage slot for each field, for a long contract whose proof stays open where fields share a slot")
     parser.add_argument("--library", type=address, metavar="ADDRESS",
@@ -1993,6 +1995,8 @@ def main(argv=None, command=None):
         parser.error("--example is for build, the package keeps it")
     if args.runs is not None and (args.action != "build" or args.runs < 1):
         parser.error("--runs is a positive number for build")
+    if args.no_estimates and args.action != "build":
+        parser.error("--no-estimates is for build, the package keeps it")
     if args.apart and args.action != "build":
         parser.error("--apart is for build, the package keeps it")
     if args.jobs is not None and not 1 <= args.jobs <= 64:
@@ -2017,7 +2021,7 @@ def main(argv=None, command=None):
         tactics(args.tactics or "compiled", name, make)
         scope = Scope(earlier(since, args.package) if since else b"", only or "", part or ()) if since or only or part else None
         shared = args.source, args.package, args.block_gas_limit, args.callee, args.first, args.clock
-        report = build(*shared, args.runs, args.library, args.example, scope, args.apart) if args.action == "build" else verify(*shared, scope)
+        report = build(*shared, args.runs, args.library, args.example, scope, args.apart, estimates=not args.no_estimates) if args.action == "build" else verify(*shared, scope)
     except KeyboardInterrupt as exc:
         print(f"{name}: {str(exc) or 'stopped'}", file=sys.stderr)
         return 130

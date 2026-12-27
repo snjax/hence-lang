@@ -50,6 +50,7 @@ parser.add_argument("--first", action="store_true")
 parser.add_argument("--tactics")
 parser.add_argument("--runs", type=int)
 parser.add_argument("--apart", action="store_true")
+parser.add_argument("--no-estimates", action="store_true")
 parser.add_argument("--library", type=lambda x: int(x, 16))
 parser.add_argument("--since", type=Path)
 parser.add_argument("--only")
@@ -1097,6 +1098,7 @@ class Gate(unittest.TestCase):
                        lambda m, c: c.update(creates={"Coin": "give(uint256)"}),
                        lambda m, c: c.update(premises=[{"endpoint": "Oracle"}]),
                        lambda m, c: c.update(long="yes"), lambda m, c: c.update(apart="yes"),
+                       lambda m, c: c.update(estimates="yes"),
                        # The edit under "stale" does not say in which method the bytes are wrong now.
                        lambda m, c: c.update(long=True),
                        lambda m, c: (c.update(long=True, upgradeable={}), c["edits"][0].update(method="spend(uint256)")),

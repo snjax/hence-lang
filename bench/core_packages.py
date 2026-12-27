@@ -296,13 +296,13 @@ def write(text, page):
     page.write_text(old[:old.index(begin)] + begin + "\n" + text + "\n" + old[old.index(end):])
 
 
-def compiled(source, folder, others, clock, apart=False):
+def compiled(source, folder, others, clock, apart=False, estimates=True):
     """Make a package that nobody has verified, with the bytes of the driver."""
     sys.path.append(str(ROOT / "scripts"))
     import core
     with mock.patch.object(core, "verify", lambda *_, **__: dict(methods=[], example=None, storage={}, engraved={})):
         try:
-            core.build(source, folder, LIMIT, [pair for _, *pair in others], clock=clock, apart=apart)
+            core.build(source, folder, LIMIT, [pair for _, *pair in others], clock=clock, apart=apart, estimates=estimates)
         except core.Rejected as exc:
             raise core_suite.Failure(f"{source.name} does not compile: {json.dumps(exc.open)}") from exc
 
@@ -328,7 +328,8 @@ def make(names, folder, stores=(), verified=True):
                                                *(("--clock", clock) if clock else ()), *(x for _, *pair in others for x in ("--callee", *pair)),
                                                *core_suite.layout(CASES[source]))
                 else:
-                    compiled(ROOT / source, target, others, clock, bool(core_suite.layout(CASES[source])))
+                    case = CASES[source]
+                    compiled(ROOT / source, target, others, clock, apart=case.get("apart", False), estimates=case.get("estimates", True))
                 made[source, clock] = target, others, report
         return made[source, clock]
 
