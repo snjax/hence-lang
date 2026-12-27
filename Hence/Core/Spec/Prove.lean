@@ -1005,8 +1005,8 @@ private partial def walk (k : Job) (line : Nat) (names : List String) (g : MVarI
       e.assign (toExpr d)
       found.assign (← mkExpectedTypeHint (← mkEqRefl (← mkAppM ``Option.some #[toExpr d])) (← instantiateMVars (← found.getType)))
       go line [] (← intros g names)
-    | (``Step.send,args) =>
-      if (← whnf args[2]!).isAppOf ``List.nil then one g ``safe_send
+    | (``Step.send,#[_,_,_,during,_]) =>
+      if (← whnf during).isAppOf ``List.nil then one g ``safe_send
       else windowed g ``safe_send_window fun g => do go line [] (← intros g [])
     | (``Step.create,_) => one g ``safe_create
     | (``Step.call,#[_,_,_,_,_,during,_]) =>

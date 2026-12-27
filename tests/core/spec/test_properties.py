@@ -144,6 +144,31 @@ COINS = """contract Coins {
   external clear() { reserve[a] = 0 LAST held = 0 }
 }
 """
+# The three ways to pay somebody.
+PAYS = """contract Pays {
+  state held, last: uint256
+  external payable put() {
+    require held + paid <= 1000
+    held += paid
+  }
+  external take(n: UInt) {
+    require n <= held
+    held -= n
+    send(caller, n)
+  }
+  external little(n: UInt) {
+    require n <= held
+    held -= n
+    last = n
+    send(caller, n) with 2300 gas
+  }
+  external open(n: UInt) {
+    require n <= held
+    held -= n
+    send(caller, n) during (put)
+  }
+}
+"""
 
 # Source, contract, claims, and the entries where they fail, or none.
 CLAIMS = [
@@ -174,6 +199,8 @@ CLAIMS = [
     (TICKETS.replace("TRUST", ""), "Tickets", "sold <= income", {"buy(uint256)"}),
     (WINDOW.replace("STEP", "2").replace("DOWN", "1"), "Window", "n == m", set()),
     (WINDOW.replace("STEP", "2").replace("DOWN", "0"), "Window", "n == m", {"leave()"}),
+    (PAYS, "Pays", "held <= 1000", set()),
+    (PAYS, "Pays", "last < 7", {"little(uint256)"}),
     (LEVY, "Levy", "held + owed <= 1000", set()),
     (LEVY, "Levy", "owed <= held", {"take(uint256)"}),
     (BELL, "Bell", "n < 2^254", set()),
