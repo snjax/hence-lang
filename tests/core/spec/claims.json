@@ -458,6 +458,87 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/compiled/specs/projects/WETH9.hence": [
+  "10 proved",
+  "11 proved",
+  "12 proved"
+ ],
+ "tests/compiled/specs/solidity-0.5/Late.hence": [
+  "6 proved"
+ ],
+ "tests/compiled/specs/solidity-0.5/Owned.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/compiled/specs/solidity-0.5/Roles.hence": [
+  "9 proved"
+ ],
+ "tests/compiled/specs/solidity-0.5/Tiers.hence": [
+  "9 proved"
+ ],
+ "tests/compiled/specs/solidity-0.5/Token.hence": [
+  "6 proved"
+ ],
+ "tests/compiled/specs/solidity-0.5/Vault.hence": [
+  "14 proved"
+ ],
+ "tests/compiled/specs/solidity-0.8/Grid.hence": [
+  "10 proved"
+ ],
+ "tests/compiled/specs/solidity-0.8/Late.hence": [
+  "6 proved"
+ ],
+ "tests/compiled/specs/solidity-0.8/Owned.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/compiled/specs/solidity-0.8/Roles.hence": [
+  "9 proved"
+ ],
+ "tests/compiled/specs/solidity-0.8/Tiers.hence": [
+  "9 proved"
+ ],
+ "tests/compiled/specs/solidity-0.8/Token.hence": [
+  "6 proved"
+ ],
+ "tests/compiled/specs/solidity-0.8/Vault.hence": [
+  "14 proved"
+ ],
+ "tests/compiled/specs/vyper-0.2/Owned.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/compiled/specs/vyper-0.2/Roles.hence": [
+  "9 proved"
+ ],
+ "tests/compiled/specs/vyper-0.2/Token.hence": [
+  "9 proved",
+  "10 proved",
+  "11 proved",
+  "12 proved"
+ ],
+ "tests/compiled/specs/vyper-0.2/Vault.hence": [
+  "14 proved"
+ ],
+ "tests/compiled/specs/vyper-0.4/Late.hence": [
+  "6 proved"
+ ],
+ "tests/compiled/specs/vyper-0.4/Owned.hence": [
+  "7 proved",
+  "8 proved"
+ ],
+ "tests/compiled/specs/vyper-0.4/Roles.hence": [
+  "9 proved"
+ ],
+ "tests/compiled/specs/vyper-0.4/Tiers.hence": [
+  "9 proved"
+ ],
+ "tests/compiled/specs/vyper-0.4/Token.hence": [
+  "6 proved"
+ ],
+ "tests/compiled/specs/vyper-0.4/Vault.hence": [
+  "14 proved"
+ ],
  "tests/core/Powers.hence": [
   "8 proved"
  ],
@@ -614,6 +695,9 @@
  ],
  "tests/core/refute/OpenVault.hence": [
   "8 proved"
+ ],
+ "tests/core/refute/Parts.hence": [
+  "6 refuted unchecked"
  ],
  "tests/core/refute/QuayMarket.hence": [
   "42 open",
@@ -2151,6 +2235,9 @@
   "16 proved",
   "17 proved"
  ],
+ "tests/core/unseen/WrappedEther.hence": [
+  "6 refuted"
+ ],
  "tests/core/unseen/YieldVault.hence": [
   "16 refuted",
   "17 proved",
@@ -2614,6 +2701,9 @@
   "19 proved",
   "20 proved",
   "21 proved"
+ ],
+ "tests/forms/Share/solc-0.6.12-legacy-200/draft.hence": [
+  "3 proved"
  ],
  "tests/unlocked/specs/locked-early.hence": [
   "13 open"
