@@ -68,3 +68,22 @@ save: could not show that this call keeps the statement
 #guard_msgs in
 theorem careless : Covered fun _ => True := by auto_hence
 theorem careful : Covered (· ≠ "save") := by auto_hence
+
+-- A single balance can receive both credits and pay the debit. The total comes only from the sum.
+hence_import FeeTransfer from "core/theorems/ordinary/FeeTransfer.hence"
+hence_import ExtraFee from "core/theorems/ordinary/ExtraFee.hence"
+hence_import SameTotal from "core/small/SameTotal.hence"
+
+theorem fixed_supply (h : Life FeeTransfer.spec) : h.now.total = h.start.total := by auto_hence
+theorem never_burns (h : Life ExtraFee.spec) : h.start.total ≤ h.now.total := by auto_hence
+-- The second debit may cover the fee even if one or both credits return to the payer.
+theorem sponsored_supply (h : Life ExtraFee.spec) (paid : ∀ c ∈ h.calls, c.method = "sponsored") :
+    h.now.total = h.start.total := by auto_hence
+-- Even a single credit and a simple transfer need the address bound on the caller.
+theorem deposits_only (h : Life SameTotal.spec) : h.start.total ≤ h.now.total := by auto_hence
+/--
+error: not proved by induction over the calls
+move: could not show that this call keeps the statement
+-/
+#guard_msgs in
+theorem undercharged (h : Life ExtraFee.spec) : h.now.total = h.start.total := by auto_hence

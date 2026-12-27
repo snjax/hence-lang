@@ -233,6 +233,33 @@ theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now
 
 `R` says what is true between an earlier state `a` and a later one `b`. `each_step` then makes one case for each method, and `grind` proves each of them.
 
+### Does a transfer fee create money?
+
+Suppose the caller pays 3 coins to a recipient and 1 to a collector. The contract asks Hence to infer the new supply from the balances.
+
+```hence from=tests/core/theorems/ordinary/FeeTransfer.hence
+invariant sum(Account.balance) == total
+…
+external move(to: Account, collector: Account, amount: UInt, fee: UInt) {
+  Account(caller).balance -= amount + fee
+  to.balance += amount
+  collector.balance += fee
+  total = ?
+}
+```
+
+The invariant alone allows inflation. If the debit were just `amount`, a caller starting with 10 coins would keep 7. The other accounts would receive 3 and 1, and `total = ?` would give 11. The invariant would still hold.
+
+After importing `FeeTransfer`, ask whether every history preserves the initial supply.
+
+```lean from=tests/CoreCalls.lean
+theorem fixed_supply (h : Life FeeTransfer.spec) : h.now.total = h.start.total := by auto_hence
+```
+
+For a field keyed by one address, `auto_hence` can add up the debits and credits across all the accounts a call touches. It checks that each account can cover its combined debits before cancelling them. The proof also covers transfers to the caller and transfers where the recipient collects the fee.
+
+Here the proof covers every history of the specification. Because `total = ?` depends on an invariant, the command reports a [condition on the completeness of histories](#conditions). Running `hence theorem` with the verified package of `FeeTransfer` discharges that condition and proves the statement for its bytecode.
+
 ## The words
 
 | Word | Meaning |

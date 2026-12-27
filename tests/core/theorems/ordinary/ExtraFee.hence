@@ -1,0 +1,25 @@
+contract ExtraFee {
+  entity Account(owner: address) { balance: uint256 }
+  state total: uint256
+  invariant sum(Account.balance) == total
+
+  constructor(initial: UInt) {
+    Account(caller).balance = initial
+    total = initial
+  }
+
+  external move(to: Account, collector: Account, amount: UInt, fee: UInt) {
+    Account(caller).balance -= amount
+    to.balance += amount
+    collector.balance += fee
+    total = ?
+  }
+
+  external sponsored(to: Account, collector: Account, amount: UInt, fee: UInt) {
+    Account(caller).balance -= amount
+    Account(self).balance -= fee
+    to.balance += amount
+    collector.balance += fee
+    total = ?
+  }
+}
