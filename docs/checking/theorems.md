@@ -267,6 +267,8 @@ An address is a number, and so is an amount. A `bool` is compared with `true` or
 
 What people pay each other outside of the contract does not count.
 
+A counterexample can include a transfer between calls. For example, if 3 wei reach a vault without a call, the next method can read those 3 wei in `self.balance`. No `receive` runs and `h.gain` excludes that transfer. The report shows the payment separately. In JSON, `transfers` gives the sender, recipient, asset, amount and number of completed outer calls. Asset `ether` uses wei. Position 0 means after deployment, before the first call.
+
 ### `h.gain` or `h.balanceChange`
 
 Both say what a group has won. They differ as soon as somebody moves coins without your contract, for example by sending some to it with a plain `transfer`.
