@@ -1665,7 +1665,8 @@ def answers(root):
     need(rows["elsewhere"]["status"] == "false" and calls[0]["args"] == [["at", "another coin"]] and any(c["contract"].startswith("coin = ") for c in calls), f"two tokens with one name: {calls}")
 
 
-# The reader takes a price of 128 bits, and the contract at this address gives one of 256.
+# The reader takes a price of 128 bits, and the contract at this address gives one of 256. Half of the prices are too large, so that the search
+# comes to one soon.
 READER = """contract %s {
 %s  interface Feed { view price(): uint128 }
   endpoint Source using Feed%s
@@ -1673,14 +1674,14 @@ READER = """contract %s {
   state seen: uint128
   constructor(at: Source) { source = at }
   external take() {
-    let now = call source.price()
-    seen = now
+    let latest = call source.price()
+    seen = latest
   }
 }
 """
 WIDE = """contract Wide {
   state worth: uint256
-  constructor(first: uint256) { worth = first }
+  constructor(first: uint256, wide: bool) { worth = if wide then 2^128 + first else first }
   external view price(): uint256 { return worth }
 }
 """
