@@ -44,7 +44,7 @@ def compile_only(path, versions, old=None):
             return real(p, *how)
         return json.dumps(versions[Path(p)] if how else versions[Path(p)]["host"])
 
-    core.specification, core.verify = known, lambda *_, **__: {"methods": [], "example": None}
+    core.specification, core.verify = known, lambda *_, **__: {"methods": [], "example": None, "storage": {}, "engraved": {}}
     try:
         with TemporaryDirectory(prefix="hence-quick-") as tmp:
             if old:
