@@ -3,7 +3,7 @@
     <div class="container hero">
       <div class="intro">
         <h1>Write the rules.<br><em>Prove the bytecode.</em></h1>
-        <p>Hence is a declarative language for smart contracts. Prove the economics from your specification, and that the EVM bytecode does what it says.</p>
+        <p>Specify your smart contract in Hence. Prove the economics, then verify the EVM bytecode against the same rules.</p>
         <div class="actions">
           <a class="primary" href="docs/">First contract <span>→</span></a>
           <a href="#example">See the code <span>↓</span></a>
@@ -69,11 +69,11 @@
   <section class="container costs" id="gas">
     <div>
       <div class="kicker">Gas benchmark &nbsp;/&nbsp; Anvil Cancun</div>
-      <h2>One token.<br> Losses included.</h2>
-      <p>A verified ERC-20 token next to the best builds of three compilers. Its usual calls cost about as much as with the best of them. Transfers of zero and the deployment cost more.</p>
-      <p>Large contracts lose clearly against the best build. The calls of Curve’s 3pool cost 39 % more gas and its deployment 153 % more. For a Uniswap V1 market it is 7 % and 78 %. The worst single call, adding one coin to 3pool, costs 58.5 % more. Hence is cheaper in 5 of 30 calls of 3pool and in 2 of 27 of the market. Our 3pool is proved with our own token as its three coins, not with DAI, USDC and USDT.</p>
-      <p>The reasons, when this was measured: every field had a storage slot of its own, fixed addresses were read from the storage, and code was repeated that could be shared. The compiler has learned the first two since then, and these numbers are not measured again yet.</p>
-      <p class="fine">Total gas of one deployment and of 47 calls. Lowest gas in <strong>bold</strong>.</p>
+      <h2>What does a zero<br> transfer cost?</h2>
+      <p>For this ERC-20, a transfer of zero still emits <code>Transfer</code>. Hence proves that the balances and allowances stay the same and skips every storage read and write. One such transfer costs 23,479 gas, down from 27,911 in beta.2.</p>
+      <p>The verified token also leads when every transfer is positive. Larger contracts still cost more than the cheapest reference. Calls to the Uniswap V1 market cost 2.4% more over 27 calls. For 3pool the gap is 9.3% over 30 successful calls and 5.9% over 100 calls dominated by trades and quotes.</p>
+      <p>Deploying those contracts costs 62.8% and 41.4% more, respectively. The 3pool proof assumes three instances of the Hence token.</p>
+      <p class="fine">Development build after beta.2. Deployment and two runs of 47 calls each. Lowest gas in <strong>bold</strong>.</p>
       <a class="more" href="docs/gas/">How this is measured →</a>
     </div>
     <div class="numbers">@@GAS@@</div>

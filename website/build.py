@@ -110,10 +110,10 @@ def share_burn_example(docs):
         raise ValueError("Update the example in docs/incidents.md to match ShareBurn.hence")
     # Show the rule verbatim. The linked guide retains arguments and guards.
     rules = dedent(snippet.split("{", 1)[1].rsplit("}", 1)[0]).strip()
-    # Allow line breaks behind the ? and before the comparison, never inside a product.
+    # Keep each product intact. A narrow column can wrap on either side of the comparison.
     lines = []
     for rule in rules.splitlines():
-        parts = re.split(r"(?<=\?) | (?=>= )", rule)
+        parts = re.split(r"(?<=\? \{) | (?=>= )|(?<=>=) ", rule)
         marks = " ".join(f"<mark>{highlight(part)}</mark>" for part in parts)
         lines.append(f"<span>{marks}</span>")
     return "\n".join(lines)
