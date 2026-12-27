@@ -1,0 +1,15 @@
+// VERIFIED
+// Sums, differences and products that wrap around, as code without checks computes them. A remainder by a power of two is the
+// lowest bits of a number, however large the number is, so nothing is divided here.
+contract LowBits {
+  state total: uint256
+  relation of(address): uint256
+
+  external add(n: uint256) { total = (total + n) % 2^256 }
+  external take(n: uint256) { total = (total + 2^256 - n) % 2^256 }
+  external put(n: uint256) { of(caller) = (of(caller) + n) % 2^256 }
+  external scale(n: uint256) { total = total * n % 2^256 }
+  external view half(a: uint256, b: uint256): uint256 = a * b % 2^128
+  external view across(a: uint256, b: uint256): uint256 = (a + b) % 2^260 / 2^8
+  external view small(a: uint256): uint256 = a % 2^8
+}

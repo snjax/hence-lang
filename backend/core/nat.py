@@ -699,8 +699,16 @@ class Path:
     def quotient(self, op, a, b, k):
         wa, wb = self.width(a), self.width(b)
         d = value(b)
-        if d and d & (d-1) == 0 and op == "div":
-            return self.shift(self.words(a), d.bit_length()-1, k)
+        if d and d & (d-1) == 0:
+            size = d.bit_length()-1
+            if op == "div":
+                return self.shift(self.words(a), size, k)
+            # The lowest bits, for example `(x + n) % 2^256` for a sum that wraps around. No word above them is needed.
+            whole, rest = divmod(size, 256)
+            low = self.words(a, min(k, whole+(rest > 0)))
+            if whole < len(low):
+                low[whole] = self.op("and", low[whole], (1 << rest)-1)
+            return [*low, *[0]*k][:k]
         n, xs = factors(b)
         if wb > 1 and op == "div" and all(self.width(x) == 1 for x in xs) and n <= MAX and len(xs)+(n > 1) > 1:
             # A product divides one factor after the other.
