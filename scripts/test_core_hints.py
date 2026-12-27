@@ -157,6 +157,34 @@ class Hints(unittest.TestCase):
         self.assertEqual(law("right"), [["=", "rest", value], ["or", less, some]])
         self.assertCountEqual(law("left", "right", other="a"), [["or", more, some], ["or", less, some]])
 
+    def test_a_check_in_both_arms_of_an_inner_choice_holds(self):
+        """A shared function tests a word of its caller only inside the two arms of an inner choice, each time under another
+        name, and in the other arm of the outer choice. So every way has tested it. The pool lost the moment at which its
+        amplification begins to move without this. The same if one way goes round a loop in between."""
+        def law(checks, loop=False):
+            def arm(name, term):
+                insts = [cfg.Inst("iszero", f"none in {name}", ("c",)), cfg.Inst("guard", None, (f"none in {name}",), attrs={"to": cfg.FAIL})]
+                return cfg.Block(name, insts=insts if name in checks else [], term=term)
+            blocks = {"entry": cfg.Block("entry", insts=[cfg.Inst("lt", "less", ("a", "b"))], term=("branch", "less", "left", "choice")),
+                      "left": arm("left", ("jump", "meet", ())),
+                      "choice": cfg.Block("choice", insts=[cfg.Inst("lt", "small", ("b", 7))], term=("branch", "small", "one", "two")),
+                      "one": arm("one", ("jump", "inner", ())), "two": arm("two", ("jump", "inner", ())),
+                      "inner": cfg.Block("inner", term=("branch", "small", "again", "meet") if loop else ("jump", "meet", ())),
+                      "meet": cfg.Block("meet", params=("rest",), term=("exit",))}
+            if loop:
+                blocks["again"] = cfg.Block("again", term=("jump", "inner", ()))
+            graph = object.__new__(cfg.Graph)
+            graph.blocks, graph.entry = blocks, "entry"
+            graph.leaves = {"a": ("arg", 0), "b": ("arg", 1), "c": ("arg", 2)}
+            routine = SimpleNamespace(g=graph, source=graph, spilled={}, layouts={("end", "entry"): ()})
+            return hints.statement(routine, "meet", "entry", hints.Terms(routine, 0), set(), set(), None)
+        some = ["not", ["=", ["arg", 2], 0]]
+        for loop in False, True:
+            with self.subTest(loop=loop):
+                self.assertIn(some, law({"left", "one", "two"}, loop))
+                self.assertNotIn(some, law({"left", "one"}, loop))
+                self.assertNotIn(some, law({"one", "two"}, loop))
+
     def test_a_check_of_every_arm_does_not_hide_which_word_one_arm_hands_over(self):
         """Both arms load slot 3 and test it. Only the left one hands that word over, the right one an argument. That the slot is
         not zero says nothing about `rest` then, so the statement has to say it for the left arm."""
@@ -286,8 +314,8 @@ class Hints(unittest.TestCase):
         word, also if the stack was too short and the code keeps it in memory. Else the arms differ where they meet."""
         real, seen = hints.decided, []
 
-        def decided(g, terms, branch, between):
-            out = real(g, terms, branch, between)
+        def decided(g, terms, branch, between, held=()):
+            out = real(g, terms, branch, between, held)
             # a graph without words in memory does not say so
             if (condition := g.blocks[branch].term[1]) in getattr(g, "spilled", {}):
                 seen.append(condition in out)

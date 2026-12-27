@@ -1,0 +1,21 @@
+// VERIFIED
+// Four prices compute the same long expression with a choice in it, and two methods refuse with the same reason. Both stand
+// in the code once.
+contract Compact {
+  function quote(x) =
+    if x < 1000 then
+      ((x + 1) * 23 + 17) / 5 + ((x + 2) * 7 + 9) / 3
+    else 2^160 + 7
+  external view bid(x: UInt) = quote(x)
+  external view ask(x: UInt) = quote(x) + 1
+  external view spread(x: UInt) = quote(x) + 2
+  external view lower(x: UInt) = quote(x) + 3
+  external view left(x: UInt) {
+    require x < 1000 else "Number exceeds limit"
+    return x
+  }
+  external view right(x: UInt) {
+    require x < 1024 else "Number exceeds limit"
+    return x + 1
+  }
+}

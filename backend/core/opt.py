@@ -31,7 +31,7 @@ def inline(program, nodes, names, depth=0, shared=frozenset()):
         if n.op != "invoke" or n.attrs["function"] in shared:
             if n.op == "invoke":
                 f = program.functions[n.attrs["function"]]
-                n = replace(n, attrs=n.attrs | {"pure": pure(program, f.body),
+                n = replace(n, attrs=n.attrs | {"pure": pure(program, f.body), "quiet": quiet(program, f.body),
                                                 "writes": conflicts(inline(program, f.body, names, depth+1))},
                             out=tuple(n.out) or tuple(names("_") for _ in range(f.results)))
             out.append(replace(n, blocks=tuple(inline(program, b, names, depth, shared) for b in n.blocks)))
@@ -56,6 +56,13 @@ def pure(program, nodes):
     return all((n.op in PURE or n.op in ENV or n.op in ("note", "if", "loop", "yield", "break", "continue", "return")
                 or n.op == "invoke" and pure(program, program.functions[n.attrs["function"]].body))
                and all(pure(program, b) for b in n.blocks) for n in nodes)
+
+
+def quiet(program, nodes):
+    """Whether the nodes at most read the storage, so that they leave the same state behind on every path."""
+    return all((n.op in ("sload", "revert") or pure(program, [replace(n, blocks=())])
+                or n.op == "invoke" and quiet(program, program.functions[n.attrs["function"]].body))
+               and all(quiet(program, b) for b in n.blocks) for n in nodes)
 
 
 def repeats(program, name):

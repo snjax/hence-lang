@@ -43,7 +43,7 @@ FAULTS = [
     # DUP1 DUP3 EQ asks whether the first and the third person are the same. PUSH0 never says so.
     ("a test that is left out", "ThreeRecords", "constructor", "80 82 14 91", "5f 5b 5b 91", FOUND, ""),
     # CALLER SLOAD DUP1 PUSH1 JUMPI goes on with the agent of the caller. Without SLOAD it stays with the caller.
-    ("the first of two entries always", "ChosenEntry", "take(uint256)", "33 54 80 604d 57", "33 5b 80 604d 57", BEHAVIOR, ""),
+    ("the first of two entries always", "ChosenEntry", "take(uint256)", "33 54 80", "33 5b 80", BEHAVIOR, ""),
     # PUSH2 1000 GT: the payment of 1000 goes to the other till.
     ("the wrong entry for one number", "Tills", "pay(uint256)", "6103e8 6004 35 10", "6103e9 6004 35 10", BEHAVIOR, ""),
     # CALLER DUP2 XOR DUP2 ISZERO MUL is what turns zero into the caller. ADDRESS makes it the contract.

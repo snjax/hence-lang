@@ -62,6 +62,11 @@ def remembered():
     routine = SimpleNamespace(source=source, spilled=spilled, g=codegen.spill(source, spilled))
     found = hints.decided(routine.g, hints.Terms(routine, 0), "entry", set())
     need(found == {"less", "more"}, f"a tested word in memory is forgotten: {found}")
+    # The branch tests `a` itself, and the code keeps the word that says whether it is zero.
+    blocks["entry"] = cfg.Block("entry", insts=[cfg.Inst("iszero", "none", ("a",)), cfg.Inst("iszero", "other", ("b",))],
+                                term=("branch", "a", "left", "right"))
+    found = hints.decided(source, hints.Terms(SimpleNamespace(source=source, spilled={}, g=source), 0), "entry", set(), ["none", "other", None, "a"])
+    need(found == {"none"}, f"a word that repeats the test is forgotten: {found}")
 
 
 def simple():

@@ -1,0 +1,46 @@
+// VERIFIED
+// What `each` writes out for every coin, a formula in many places, and one reason in two methods. The search for the
+// middle is short only if it knows how large the coins are.
+contract Basket {
+  enum Coin { red, green, blue }
+  const unit[Coin] = [1, 10^12, 10^12]
+  const cap = 10^30
+  state held: UInt[Coin]
+  state low, high, start, end: UInt
+  invariant low <= 10^4 && high <= 10^4
+  invariant each k in Coin { held[k] * unit[k] <= cap }
+  constructor(from: UInt, to: UInt, until: UInt) {
+    require from <= 10^4 && to <= 10^4
+    low = from
+    high = to
+    start = now
+    end = until
+  }
+  function rate() =
+    if now < end && start < end then
+      if low < high then low + (high - low) * (now - start) / (end - start) else low - (low - high) * (now - start) / (end - start)
+    else high
+  function distance(a, b) = if a < b then b - a else a - b
+  external add(amounts: UInt[Coin]) {
+    let x = held + amounts
+    each k in Coin { require x[k] > 0 && x[k] * unit[k] <= cap else "The basket has no room for it" }
+    let middle = max ? { middle^3 <= product k in Coin { x[k] * unit[k] } }
+    let fees = each k in Coin { distance(x[k] * unit[k], middle) * rate() / 10^5 }
+    each k in Coin { require fees[k] < x[k] * unit[k] else "The basket is too uneven" }
+    held = x
+    return (middle, fees[Coin.red], fees[Coin.green], fees[Coin.blue])
+  }
+  external take(amounts: UInt[Coin]) {
+    each k in Coin { require amounts[k] <= held[k] else "The basket has no room for it" }
+    held -= amounts
+    return rate()
+  }
+  external view cost(a: UInt) {
+    require a <= cap else "The basket is too uneven"
+    return a * rate() / 10^4
+  }
+  external view worth(a: UInt) {
+    require a <= cap
+    return a * 10^4 / (rate() + 1)
+  }
+}

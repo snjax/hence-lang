@@ -236,7 +236,8 @@ class Builder:
             self.scratch = max(self.scratch, frame)
             self.add("invoke" if n.attrs["pure"] else "perform", *n.args, out=n.out[0] if n.out else True,
                      write=(0, frame) if frame else None, line=line,
-                     attrs={"function": n.attrs["function"], "loops": repeats(self.p, n.attrs["function"])})
+                     attrs={"function": n.attrs["function"], "loops": repeats(self.p, n.attrs["function"]),
+                            "quiet": n.attrs.get("quiet", True)})
             for i, r in enumerate(n.out[1:]):
                 self.add("mload", 32*i, out=r, read=(32*i, 32*i+32), line=line)
         elif op == "return" and self.function:
@@ -446,12 +447,31 @@ def build(program, method, nodes, names, guard_value=False, constructor=False, f
     return f
 
 
+def void_returns(program, graph):
+    """A function without a result hands nothing back. Without this it hands back a zero that every caller drops.
+
+    This comes after the graph is tidy, so a result that somebody drops still has its place. The name of the zero stays as
+    the name of the place where the call returns to.
+    """
+    for block in graph.blocks.values():
+        if block.term[0] == "leave" and graph.function.results == 0:
+            block.term = "leave", ()
+        for inst in block.insts:
+            if inst.op in ("invoke", "perform"):
+                callee = program.functions.get(inst.attrs["function"])
+                if callee is not None and callee.results == 0:
+                    inst.attrs = inst.attrs | {"continuation": inst.out}
+                    inst.out = None
+
+
 class Graph:
     def __init__(self, b):
         self.blocks, self.leaves, self.scratch = b.blocks, b.leaves, b.scratch
         self.method, self.names, self.function = b.m, b.names, b.function
         self.entry = next(iter(b.blocks))
         self.meets = frozenset()    # joins whose paths go on as one
+        self.quiet = False
+        self.ways = {}              # called function -> (its ways that end the call, its ways back)
         self.apart = frozenset()    # heads of loops whose paths differ in more than the first round, see `differing`
         self.arrays, at = {}, b.scratch
         for a, size in b.arrays.items():
@@ -605,7 +625,7 @@ class Graph:
             element = any(i.op in ("mload", "mstore") and not isinstance(i.args[0], int) for i in insts)
             taken = any(split == x for x, _, _ in out.values())
             checked = self.blocks[head].loop is not None and any(i.op == "guard" for i in insts)
-            if not (element or taken or checked or any(i.op in ACTS for i in insts)):
+            if not (element or taken or checked or any(i.op in ACTS and not (self.quiet and i.attrs.get("quiet")) for i in insts)):
                 out[head] = split, between, came[meet]
         return out
 
@@ -613,7 +633,8 @@ class Graph:
         """How many ends the exploration has if the paths to the heads of loops and to `meets` go on as one.
 
         At a join only those go on as one that parted at the same time. Paths that were apart before that stay apart.
-        `back` is how many ends each return of a shared function has behind it in the callers.
+        `back` is how many ends each return of a shared function has behind it in the callers. A caller follows every way of
+        a function in `ways`. Another one counts as one way with one end.
         """
         order, total = self.order(), 0
         at = {b: k for k, b in enumerate(order)}
@@ -626,9 +647,11 @@ class Graph:
                 total, n = total+n, 1
             elif b in meets and n > went.get(above.get(b), n):
                 total, n = total+n, went[above[b]]
+            for i in block.insts:
+                stop, on = ((1, 1) if i.op == "guard" else (0, 1) if i.op not in ("invoke", "perform")
+                            else self.ways.get(i.attrs["function"]) or (inner(i.attrs["function"]), 1))
+                total, n = total+n*stop, n*on
             went[b] = n
-            total += n*sum(1 if i.op == "guard" else inner(i.attrs["function"]) if i.op in ("invoke", "perform") else 0
-                           for i in block.insts)
             after = self.targets(block)
             if not after:
                 total += n*(back if block.term[0] == "leave" else 1)
@@ -638,6 +661,11 @@ class Graph:
                 else:
                     total += n
         return total
+
+    def through(self):
+        """The ways of a function that end the call, and those that go back to the caller."""
+        stop = self.paths(self.meets, back=0)
+        return stop, self.paths(self.meets)-stop
 
     def told(self):
         """Joins whose notes say where every word comes from."""

@@ -791,6 +791,12 @@
   "6 proved",
   "7 refuted"
  ],
+ "tests/core/small/Basket.hence": [
+  "10 proved",
+  "11 proved",
+  "11 proved",
+  "11 proved"
+ ],
  "tests/core/small/BestNamed.hence": [
   "6 proved",
   "7 proved",

@@ -80,6 +80,32 @@ def Package.room (P : Package) (T : String) (p : Place) : Nat := match p.part wi
     | _ => 256
   | _ => 256
 
+/-- The width of every place. `Package.room` goes through the invariants each time, so whoever looks at many paths works this
+list out once and asks `Package.wide`. -/
+def Package.widths (P : Package) : List ((String × Place) × Nat) := P.places.map fun x => (x,P.room x.1 x.2)
+
+/-- The width of a place by such a list. -/
+def Package.wide (P : Package) (list : List ((String × Place) × Nat)) (T : String) (p : Place) : Nat :=
+  match list.lookup (T,p) with
+  | some n => n
+  | none => P.room T p
+
+theorem Package.wide_is (P : Package) : P.wide P.widths = P.room := by
+  have all (xs : List (String × Place)) (y : String × Place) (n : Nat)
+      (h : (xs.map fun x => (x,P.room x.1 x.2)).lookup y = some n) : n = P.room y.1 y.2 := by
+    induction xs with
+    | nil => cases h
+    | cons x xs ih =>
+      rw [List.map_cons,List.lookup_cons] at h
+      cases e : y == x with
+      | true => rw [e] at h; cases eq_of_beq e; exact (Option.some.inj h).symm
+      | false => rw [e] at h; exact ih h
+  funext T p
+  unfold wide
+  split
+  · next n h => exact all _ _ _ h
+  · rfl
+
 /-- What limits the keys of a table. -/
 def Package.ranges (P : Package) (T : String) : List (List (Option Nat)) :=
   (P.spec.tables.filter (·.name == T)).map fun t => t.keys.map (·.bound)

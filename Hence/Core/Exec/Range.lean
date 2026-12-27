@@ -812,6 +812,10 @@ def Fact.parts (path : List Fact) : Nat → Fact → List Fact
   | n+1, .test (.bin .or a b) false =>
     .test a.cond.1 (!a.cond.2) :: .test b.cond.1 (!b.cond.2) ::
       (Fact.parts path n (.test a false) ++ Fact.parts path n (.test b false))
+  -- one test that several words are short
+  | n+1, .test (.bin .shr k (.bin .or a b)) false =>
+    .test (W.bin .shr k a).cond.1 (!(W.bin .shr k a).cond.2) :: .test (W.bin .shr k b).cond.1 (!(W.bin .shr k b).cond.2) ::
+      (Fact.parts path n (.test (.bin .shr k a) false) ++ Fact.parts path n (.test (.bin .shr k b) false))
   | n+1, .test (.var i) b => match named path i with
     | some w => Fact.parts path n (.test w.cond.1 (b == w.cond.2))
     | none => []
@@ -836,13 +840,22 @@ theorem Fact.parts_holds (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path
     · exact test_cond wf h.2
     · exact ha h.1 g mem
     · exact hb h.2 g mem
-  | case2 n i b w e ih =>
+  | case2 n k a b ha hb =>
+    simp only [Fact.holds,W.den,Bin.eval,Nat.shiftRight_or_distrib,Nat.or_eq_zero_iff] at h
+    intro g mem
+    simp only [List.mem_cons,List.mem_append] at mem
+    rcases mem with rfl | rfl | mem | mem
+    · exact test_cond wf h.1
+    · exact test_cond wf h.2
+    · exact ha h.1 g mem
+    · exact hb h.2 g mem
+  | case3 n i b w e ih =>
     refine ih ?_
     have c := w.cond_den wf
     have v : (W.var i).den ρ = w.den ρ := by rw [W.den]; exact named_den holds e
     cases b <;> cases s : w.cond.2 <;> simp only [s,Fact.holds,Bool.false_eq_true,↓reduceIte,v] at c h ⊢ <;> simp_all
-  | case3 => intro g mem; cases mem
   | case4 => intro g mem; cases mem
+  | case5 => intro g mem; cases mem
 
 /-! ### Operands that have to be numbers -/
 

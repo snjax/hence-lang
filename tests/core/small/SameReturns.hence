@@ -1,0 +1,9 @@
+// VERIFIED
+// Four methods end the call with the same code. They have one entry, and the fifth one has its own.
+contract SameReturns {
+  external view current() = 71
+  external view retained() = 71
+  external view another() = 71
+  external view different() = 73
+  external view old() = 71
+}

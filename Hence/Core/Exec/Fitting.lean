@@ -84,15 +84,15 @@ theorem Leaf.proved_knowing {P : Package} {doors : List Nat} {l : Leaf} {fs : Li
 
 /-- The values that the path has stored and that need not fit their bits, except in what it stored last. A later change of the
 same entry reads them back. -/
-def Leaf.loose (P : Package) (l : Leaf) : List (W × Nat) :=
+def Leaf.loose (P : Package) (R : String → Place → Nat) (l : Leaf) : List (W × Nat) :=
   let es := 0 :: l.epochs
-  let cells := l.known P es (l.terms.flatMap W.parts).eraseDups
+  let cells := l.known P R es (l.terms.flatMap W.parts).eraseDups
   let led := l.placing cells
   let path := l.state.path
   (l.state.writes.drop 1).flatMap (fun (k,v) => match l.spot P es k with
     | some (_,xs) => (v.pieces led path 64).flatMap fun (s,a) =>
       if a.masks cells led || a.isLit then [] else
-        (xs.filter fun x => x.2.shift = s ∧ P.room x.1 x.2 < 256 ∧ ¬ a.bits cells led path 64 < 2^P.room x.1 x.2).map fun x => (a,P.room x.1 x.2)
+        (xs.filter fun x => x.2.shift = s ∧ R x.1 x.2 < 256 ∧ ¬ a.bits cells led path 64 < 2^R x.1 x.2).map fun x => (a,R x.1 x.2)
     | none => []) |>.eraseDups
 
 end Hence.Core.Exec

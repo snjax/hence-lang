@@ -134,9 +134,9 @@ class Walk:
         out = Cost(s.gas, s.calls, {}, s.size)
         if BACK not in s.leave:
             return out
-        gas, calls, seen, _ = s.leave[BACK]
+        gas, calls, seen, returned = s.leave[BACK]
         seen = frozenset(x for x in seen if isinstance(x[1], int))
-        return out.join(self.visit(back, [self.unknown()]+rest, warm | seen, heads).after(gas, calls))
+        return out.join(self.visit(back, [self.unknown() for _ in returned]+rest, warm | seen, heads).after(gas, calls))
 
     def walk(self, pc, stack, warm, heads, size):
         gas = calls = 0
@@ -187,7 +187,7 @@ class Walk:
                 gas += 8
                 pc = stack.pop(0)
                 if pc == ("leave",):
-                    return Cost(size=size, leave={BACK: (gas, calls, warm, ())})
+                    return Cost(size=size, leave={BACK: (gas, calls, warm, tuple(stack))})
                 if pc in self.functions:
                     return self.invoke(pc, stack, warm, heads).after(gas, calls, size)
                 if pc not in self.dests:

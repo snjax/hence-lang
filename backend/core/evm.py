@@ -93,7 +93,7 @@ def push(n):
 
 
 @lru_cache(maxsize=None)
-def constant(n, byte_weight=1.0):
+def constant(n, byte_weight=1.0, sparse=False):
     """Cheapest known code for a literal, as (bytes, gas)."""
     best = push(n), 2 if n == 0 else 3
     price = lambda c: c[1] + byte_weight*len(c[0])
@@ -109,6 +109,17 @@ def constant(n, byte_weight=1.0):
             options.append((code + b"\x19", gas+3))
         if (n+1).bit_count() == 1 and n != MAX:   # a mask of low ones
             options.append((b"\x5f\x19" + push(256-n.bit_length()) + b"\x1c", 11))
+    if sparse and n.bit_length() > 64:
+        # Split at a run of zero bits. Both halves are exact, with no carry or truncation.
+        for end in range(8, n.bit_length()-32, 8):
+            tail = n % (1 << end)
+            rest = n - tail
+            shift = (rest & -rest).bit_length() - 1
+            if not tail or shift - end < 32:
+                continue
+            high = rest >> shift
+            code = push(tail) + (b"\x80" if tail == high else push(high))
+            options.append((code + push(shift) + b"\x1b\x17", 15))
     return min([best, *options], key=price)
 
 

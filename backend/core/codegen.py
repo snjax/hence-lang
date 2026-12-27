@@ -1,12 +1,13 @@
 """The universal IR to EVM compiler: passes, scheduling, dispatch and creation code."""
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
 from math import prod
 from multiprocessing import current_process, get_context
 import os
 
-from . import cfg, evm, fixed, ir, layout, opt, upgrade
+from . import cfg, compact, evm, fixed, ir, layout, opt, upgrade
 from .cfg import FAIL, RET
 from .evm import OPS, constant
 from .stack import Scheduler, Spill
@@ -26,11 +27,22 @@ class Options:
     search: bool = False        # compile at several prices of a byte and keep the best for each method
     fixed: bool = True          # fields that only the constructor writes stand in the code
     stored: tuple = ()          # except these, each as its family and its field
+    failures: bool = True       # share refusal tails and common guards
+    sparse: bool = True         # construct literals with a long internal gap
+    outline: bool = True        # share repeated expressions and blocks
+    identity: bool = False      # skip updates that simplify to an empty block for a zero argument
+    aliases: bool = True        # equal ends of a call stand once, without a jump
+    void_returns: bool = False  # functions without a result hand nothing back
+    order_calls: bool = False   # functions take their arguments in the order in which most callers have them
+    swaps: dict = field(default_factory=dict)       # function -> the argument that changes places with the first one
+    adjoin: bool = False        # labels directly behind each other are one place
+    byte_price: float = 0       # gas for a byte of code. Without it `runs` sets the price, for each method
+    results: int = 2            # words that a repeated piece may hand back, up to 6
 
     @property
     def weight(self):
         """Gas per byte of code, spread over the expected calls."""
-        return max(0.05, min(4.0, 216/self.runs))
+        return self.byte_price or max(0.05, min(4.0, 216/self.runs))
 
 
 @dataclass
@@ -43,6 +55,7 @@ class Output:
     spills: int = 0
     holes: tuple = ()       # (first byte, bytes, (family, field, keys)) of every hole in the runtime, see fixed.py
     left: tuple = ()        # "fixed" and "packing", the options that this code does without because the chain would refuse it
+    bare: ir.Program = None # the program before its repeated pieces became functions, for whoever changes it further
 
 
 NARROW = 4              # states that the search for values in memory keeps
@@ -202,7 +215,7 @@ class Routine:
                         want = len(i[2])
                     else:
                         if i[1] in ("invoke", "perform"):
-                            depth += 1-len(i[2].args)
+                            depth += (i[2].out is not None)-len(i[2].args)
                         elif i[2].attrs.get("handover"):
                             pass    # a jump to a fixed label, and nothing comes after it
                         else:
@@ -245,7 +258,7 @@ class Routine:
     def compile(self, width, known=None, narrow=None, slim=()):
         """Schedule all blocks, those in `slim` with the width `narrow`. `known` keeps the answers for the same graph."""
         g = self.g
-        s = self.s = Scheduler(g, self.o.weight, width)
+        s = self.s = Scheduler(g, self.o.weight, width, self.o.sparse, self.o.failures)
         self.layouts, self.code, self.cost = {g.entry: self.base}, {}, 0
         self.origin = {}            # the block that decided the layout of another one
         for b in g.order():
@@ -340,7 +353,7 @@ class Routine:
 
     def machine(self, op, inst, stack):
         if op in ("invoke", "perform"):
-            back = f"{self.prefix}/back~{inst.out}"
+            back = f"{self.prefix}/back~{inst.out or inst.attrs['continuation']}"
             return [("ref", back), ("ref", f"{inst.attrs['function']}/entry"), b"\x56", ("label", back)]
         if op in ("load", "store"):
             name = ("t" if inst.attrs.get("transient") else "s") + op
@@ -473,16 +486,27 @@ def held(graph, lost):
     return out
 
 
-def compile_body(program, places, method, names, options, prefix, base, guard_value, frames):
+def compile_body(program, places, method, names, options, prefix, base, guard_value, frames, ways=None):
     with ir.located(lambda: (method.name, getattr(method, "line", 0))):
-        return assembled(program, places, method, names, options, prefix, base, guard_value, frames)
+        return assembled(program, places, method, names, options, prefix, base, guard_value, frames, ways)
 
 
-def assembled(program, places, method, names, options, prefix, base, guard_value, frames):
+def assembled(program, places, method, names, options, prefix, base, guard_value, frames, ways):
     nodes = opt.inline(program, method.body, names, shared=frames.keys())
     nodes = opt.simplify(nodes, names)
     nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
+    if options.void_returns:
+        cfg.void_returns(program, graph)
+    if options.swaps:
+        if graph.function:
+            base = (RET, *compact.swap_top(base[1:], options.swaps.get(prefix)))
+        for block in graph.blocks.values():
+            for inst in block.insts:
+                if inst.op in ("invoke", "perform"):
+                    inst.args = compact.swap_top(inst.args, options.swaps.get(inst.attrs["function"]))
+    graph.ways = ways or {}
+    graph.quiet = options.outline
     from .hints import missing, unsaid
     own = {b: x.keeps for b, x in graph.blocks.items()}
     graph.apart = graph.differing()
@@ -631,6 +655,58 @@ def children(program):
     return sorted(set().union(*(created(b.body) for b in bodies)))
 
 
+def guards(n, flag):
+    """Whether a statement refuses the call without a reason unless this flag is set, and does nothing else."""
+    return (n.op == "if" and n.args == (flag,) and not n.out and [x.op for x in n.blocks[0]] == ["yield"]
+            and [(x.op, x.attrs) for x in n.blocks[1]] == [("revert", {})])
+
+
+def unlocked(program):
+    """The question for the lock and all methods without it, if each of them asks it first and never looks at the answer
+    again. Else nothing. Checks of the arguments may come before it: they refuse in the same way, so nobody sees the order."""
+    out, first = {}, None
+    for name, m in [*([("receive", program.receive)] if program.receive else []), *((m.signature, m) for m in program.methods)]:
+        k = 0
+        while k < len(m.body) and (m.body[k].op in ir.PURE or guards(m.body[k], *m.body[k].args[:1] or (None,))):
+            k += 1
+        load, free, test = (*m.body[k:k+3], None, None, None)[:3]
+        if not (test and load.op == "tload" and load.attrs["family"] == ir.LOCK and free.op == "iszero" and free.args == load.out
+                and guards(test, free.out[0])):
+            return None, None
+        rest = m.body[:k]+m.body[k+3:]
+        if not rest or {load.out[0], free.out[0]} & named(rest):
+            return None, None
+        first = first or load
+        out[name] = replace(m, body=rest)
+    return first, out or None
+
+
+def reserved(program):
+    """The program without the common question for the lock, and a function that puts it back in front of every method.
+
+    A piece could begin with the test behind this question. Then the methods would no longer ask in the same words, and each
+    would ask on its own.
+    """
+    bare = unlocked(program)[1]
+    if not bare:
+        return program, lambda other: other
+    title = lambda m, whole: "receive" if m is whole.receive else m.signature
+    every = lambda whole, change: replace(whole, methods=[change(m, title(m, whole)) for m in whole.methods],
+                                          receive=whole.receive and change(whole.receive, "receive"))
+    asked = {}
+
+    def without(m, name):
+        rest = {id(n) for n in bare[name].body}
+        asked[name] = [n for n in m.body if id(n) not in rest]
+        return bare[name]
+    return every(program, without), lambda other: every(other, lambda m, name: replace(m, body=asked[name]+m.body))
+
+
+def named(nodes):
+    """All words that these nodes read."""
+    return {a for n in nodes for a in n.args} | {a for n in nodes for b in n.blocks for a in named(b)}
+
+
 class Build:
     """One contract, whose routines can be compiled apart from each other and linked in any combination."""
     def __init__(self, program, options, places, library):
@@ -651,14 +727,14 @@ class Build:
         self.shared = (len(free) == len(program.methods) and not program.receive
                        and (2*len(free)-4)*216 > 10*options.runs)
         self.functions = functions(program)
+        self.ways = {}
+        self.closed, bare = unlocked(program) if options.failures else (False, None)
         # The method reached by falling through has consumed the selector.
         search, entry, self.last = dispatcher(program.methods, options, FAIL)
         if program.methods:
             entry.update({m.signature: "?" for m in program.methods})
             search(program.methods, [])
-        self.methods = {m.signature: m for m in program.methods}
-        if program.receive:
-            self.methods = {"receive": program.receive} | self.methods
+        self.methods = bare or {**({"receive": program.receive} if program.receive else {}), **{m.signature: m for m in program.methods}}
 
     def function(self, name, frames, options):
         if name == opt.EXACT:
@@ -667,19 +743,27 @@ class Build:
             f = ir.Function(opt.EXACT, params, 1, body, shared=True)
         else:
             f = self.program.functions[name]
-        return compile_body(self.program, self.places, f, self.names, options, name, (RET, *f.params), False, frames)
+        with part("function", name):
+            return compile_body(self.program, self.places, f, self.names, options, name, (RET, *f.params), False, frames, self.ways if options.outline else {})
 
     def method(self, name, frames, options):
         m = self.methods[name]
         base = () if name == "receive" or name in self.last else (SELECTOR,)
-        return compile_body(self.program, self.places, m, self.names, options, name, base,
-                            name != "receive" and m.mutability != "payable" and not self.shared, frames)
+        with part(*(("receive", "") if name == "receive" else ("method", name))):
+            return compile_body(self.program, self.places, m, self.names, options, name, base,
+                                name != "receive" and m.mutability != "payable" and not self.shared, frames, self.ways if options.outline else {})
 
     def link(self, routines, shares, weight):
         """The contract made of these routines. `weight` is the price of a byte."""
         program = self.program
         items = [b"\x34", ("ref", FAIL), b"\x57"] if self.shared else []
         unnamed = FAIL
+        if self.closed:
+            # All of them refuse a call while the lock is set, so this is asked once.
+            node = self.closed
+            slot = self.places[ir.LOCK].base
+            look = cfg.Inst("load", node.out[0], (slot,), attrs={"family": f"{ir.LOCK}+0", "transient": True, "logical": node}, line=node.line)
+            items += [evm.push(slot), ("at", "load", look, ()), b"\x5c", ("ref", FAIL), b"\x57"]
         if program.receive:
             receiver = routines["receive"]
             plain = receiver.label(receiver.g.entry)
@@ -695,13 +779,14 @@ class Build:
             search(program.methods, prologue)
         else:
             prologue += [("ref", unnamed), b"\x56"]
-        placed = set()
+        placed, falls = set(), None
         for i in prologue:
             if i[0] == "fall" if isinstance(i, tuple) else False:
                 body = routines[i[1]].items()
                 items += [("data", body[0][1])] + body[1:]
                 placed.add(i[1])
                 if FAIL not in placed:
+                    falls = body[0][1]
                     items += [("label", FAIL), b"\x5f\x5f\xfd"]
                     placed.add(FAIL)
             else:
@@ -716,12 +801,18 @@ class Build:
         for name, r in shares.items():
             body = r.items()
             items += [("label", f"{name}/entry"), ("data", body[0][1])] + body[1:]
-        items = (upgrade.prologue(program.version) if program.version else []) + share_tails(items, weight)
+        items = (upgrade.prologue(program.version) if program.version else []) + share_tails(items, weight, self.options.failures)
+        items, moved = straight(items) if self.options.failures else (items, {})
+        if self.options.aliases and not program.version and not self.options.search:
+            items = compact.returns(items, {r.label(r.g.entry) for r in routines.values()})
         graves = fixed.entries(self.fixed)[0]
         items += fixed.missing(items, [fixed.bytes_of(program, *g[:2]) for g in graves],
                                [(k, n) for p in self.places.values() for _, k, sizes, *_ in p.code if (n := prod(sizes))])
         items += [("data", "library"), self.tail] if self.tail else []
+        items = near(items, falls, weight) if self.options.failures else items
+        items = compact.adjacent(items) if self.options.adjoin else items
         runtime, marks, spots = link(items)
+        marks |= {x: marks[y] for x, y in moved.items()}
         holes, spots = [(x[0], *x[1][1:]) for x in spots if len(x) == 2], [x for x in spots if len(x) > 2]
         creation, start = construct(program, self.places, self.names, self.options, runtime, self.fixed, holes)
         out = Output(creation, runtime, self.places, None, program,
@@ -779,17 +870,66 @@ def composed(program, options, places, library):
     if options.packing and places is None:
         from .share import share
         program = share(program, options)
+    if options.identity:
+        from .identity import specialize
+        program = specialize(program)
     return compiled(program, options, places, library)
 
 
 def compiled(program, options, places, library):
+    out = outlined(program, options, places, library)
+    out.bare = program
+    return out
+
+
+def outlined(program, options, places, library):
+    if not options.outline:
+        return formed(program, options, places, library)
+    from .outline import bodies, share
+    barred, (bare, whole) = set(), reserved(program) if options.failures else (program, lambda other: other)
+    while True:
+        # A call needs its words in reach of the stack. A routine that has no room for that keeps its statements.
+        try:
+            short = whole(share(bare, options.weight, barred, results=options.results, once=options.failures))
+        except ir.IRError:
+            return formed(program, options, places, library)
+        try:
+            return formed(short, options, places, library)
+        except ir.IRError as exc:
+            new = set(short.functions)-set(program.functions)
+            if not new:
+                raise
+            part = getattr(exc, "part", None)
+            barred |= {part} if part and part not in barred and part[1] not in new else set(bodies(program))
+
+
+@contextmanager
+def part(kind, name):
+    """Notes in a refusal which body of the program it is about."""
+    try:
+        yield
+    except ir.IRError as exc:
+        exc.part = kind, name
+        raise
+
+
+def scheduled(build, options):
+    """All methods and shared functions, a second time if another order of arguments saves moves on the stack."""
+    shares, frames = {}, {}
+    for name in build.functions:
+        shares[name] = build.function(name, frames, options)
+        frames[name] = shares[name].g.top
+        build.ways[name] = shares[name].source.through()
+    methods = {m: build.method(m, frames, options) for m in build.methods}
+    if options.order_calls and not options.swaps and (swaps := compact.argument_order(methods, shares)):
+        return scheduled(build, replace(options, swaps=swaps))
+    return methods, shares
+
+
+def formed(program, options, places, library):
     build = Build(program, options, places, library)
     if not options.search:
-        shares, frames = {}, {}
-        for name in build.functions:
-            shares[name] = build.function(name, frames, options)
-            frames[name] = shares[name].g.top
-        out = build.link({m: build.method(m, frames, options) for m in build.methods}, shares, options.weight)
+        out = build.link(*scheduled(build, options), options.weight)
         if len(out.runtime) <= LIMIT:
             return out
     from .choose import choose
@@ -799,12 +939,59 @@ def compiled(program, options, places, library):
 ENDS = {b"\xf3", b"\xfd", b"\x00", b"\x56", b"\xfe"}
 
 
-def share_tails(items, weight):
+def straight(items):
+    """Leave out blocks that only jump on. Who jumps there goes to the end of the way at once.
+
+    A block that several others enter stays, since the hints may describe it.
+    """
+    seen = [k for k, i in enumerate(items) if not (isinstance(i, tuple) and i[0] == "at")]
+    count, moved, gone = {}, {}, set()
+    for i in items:
+        if isinstance(i, tuple) and i[0] == "ref":
+            count[i[1]] = count.get(i[1], 0)+1
+    for a, b, c, d in zip(seen, seen[1:], seen[2:], seen[3:]):
+        before, label, ref, jump = (items[k] for k in (a, b, c, d))
+        if before in ENDS and label[0] == "label" and count.get(label[1]) == 1 and ref[0] == "ref" and jump == b"\x56" and ref[1] != label[1]:
+            moved[label[1]] = ref[1]
+            gone |= set(range(b, d+1))
+
+    def end(x):
+        seen = set()
+        while x in moved:
+            if x in seen:
+                return None
+            seen.add(x)
+            x = moved[x]
+        return x
+    if any(end(x) is None for x in moved):
+        return items, {}
+    out = [("ref", end(i[1]), *i[2:]) if isinstance(i, tuple) and i[0] == "ref" else i for k, i in enumerate(items) if k not in gone]
+    return out, {x: end(x) for x in moved}
+
+
+def near(items, start, weight):
+    """Let the refusal without a reason stand on the first page if that saves bytes, so that every check reaches it by a
+    short jump. Then the method that the dispatcher falls into is entered by a jump, too. `start` is its entry.
+    """
+    if start is None:
+        return items
+    code, marks, _ = link(items)
+    i, j = items.index(("data", start)), items.index(("label", FAIL))
+    if (marks[FAIL] < 256 or j <= i or items[i-2:i] != [("ref", FAIL), b"\x57"] or items[i-3][-1:] != b"\x18"
+            or items[j+1:j+4] != [b"\x5f", b"\x5f", b"\xfd"]):
+        return items
+    test = [items[i-3][:-1]] if len(items[i-3]) > 1 else []
+    other = [*items[:i-3], *test, b"\x14", ("ref", start), b"\x57", *items[j:j+4], ("label", start), *items[i+1:j], *items[j+4:]]
+    return other if weight*(len(code)-len(link(other)[0])) > 1 else items
+
+
+def share_tails(items, weight, failures=False):
     """Let straight code that ends in the same instructions as another piece jump into it.
 
     The bytes after the jump are the same, so nothing else has to be compared.
-    A jump costs 12 gas, and `weight` is the price of a byte.
+    A jump costs 12 gas, and `weight` is the price of a byte. Before a revert only the bytes count.
     """
+    price = lambda saved, last: saved if failures and last == b"\xfd" else saved*weight - 12
     runs, run, k = [], [], 0        # lists of tokens, labels stand alone
     for i in items:
         if isinstance(i, bytes):
@@ -838,9 +1025,9 @@ def share_tails(items, weight):
                     break
                 n, saved = n+1, saved+size(x)
             # The last jump of a merged pair is no gain by itself.
-            if n < len(tails[b]) or n < len(tails[a]):
-                best = max(best, (saved-5, (a, b, n)), key=lambda x: x[0])
-        if best[0]*weight <= 12:
+            if n < len(tails[b]) or n < len(tails[a]) or failures and tails[a][0] == b"\xfd":
+                best = max(best, (price(saved-5, tails[a][0]), (a, b, n)), key=lambda x: x[0])
+        if best[1] is None:
             break
         _, (a, b, n) = best
         if n == len(tails[b]):

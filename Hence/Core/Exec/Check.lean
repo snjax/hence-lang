@@ -25,11 +25,11 @@ inductive Basis where
 abbrev Part := List (Leaf × Basis)
 
 /-- The lowered accesses are those of the leaf. -/
-def Leaf.lowers (P : Package) (l : Leaf) (L : Lowered) : Bool :=
-  match l.lower P with | .ok K => decide (K = L) | .error _ => false
+def Leaf.lowers (P : Package) (R : String → Place → Nat) (l : Leaf) (L : Lowered) : Bool :=
+  match l.lower P R with | .ok K => decide (K = L) | .error _ => false
 
-theorem Leaf.lowers_is {P : Package} {l : Leaf} {L : Lowered} (h : l.lowers P L = true) :
-    l.lower P = .ok L := by
+theorem Leaf.lowers_is {P : Package} {l : Leaf} {L : Lowered} (h : l.lowers P P.room L = true) :
+    l.lower P P.room = .ok L := by
   unfold lowers at h
   split at h
   · next e => rw [e,of_decide_eq_true h]
@@ -40,13 +40,14 @@ def Way.holds (P : Package) (N : Needs) (c : Code) (fuel : Nat) (w : Way) (part 
   (match exec c fuel (Route.start (w.begin P N)) with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
+  let widths := P.widths
   part.all fun (l,b) => (w.route P.spec).all (· ∈ l.state.path) &&
     match b with
     | .closed => l.held P (w.doors P) && decide (l.state.need ≤ w.claim P)
     | .void => true
-    | .table L => decide (l.state.need ≤ w.claim P) && l.lowers P L
-    | .barred L => decide (l.state.need ≤ w.claim P) && decide (l.glimpse P = L)
-    | .fitted fs K L => decide (l.state.need ≤ w.claim P) && ((l.owing fs).lowers P K && (l.knowing fs).lowers P L)
+    | .table L => decide (l.state.need ≤ w.claim P) && l.lowers P (P.wide widths) L
+    | .barred L => decide (l.state.need ≤ w.claim P) && decide (l.glimpse P (P.wide widths) = L)
+    | .fitted fs K L => decide (l.state.need ≤ w.claim P) && ((l.owing fs).lowers P (P.wide widths) K && (l.knowing fs).lowers P (P.wide widths) L)
 
 /-- A path does what the specification says, in terms of these storage accesses. -/
 def Tabled (P : Package) (w : Way) (l : Leaf) (L : Lowered) : Prop :=
@@ -79,7 +80,7 @@ def Condition (P : Package) (w : Way) (l : Leaf) : Basis → Prop
 
 theorem Leaf.barred {P : Package} {doors : List Nat} {l : Leaf} (sane : P.sane = true)
     (no : ∀ [Hash] (σ : Val) (s : Spec.State), σ.WF → Spec.Valid P.spec s → l.state.holds σ →
-      (l.glimpse P).Holds σ s → P.Free doors σ s → False) : l.Proved P doors := by
+      (l.glimpse P P.room).Holds σ s → P.Free doors σ s → False) : l.Proved P doors := by
   unfold Leaf.Proved
   split
   · intro H σ s h free _ _; exact (no σ s h.wf h.valid h.path (glimpse_holds sane h.toPlaced h.fixed (.of_proper h.proper)) free).elim
@@ -127,7 +128,7 @@ def Package.covers (P : Package) (N : Needs) (c : Code) (fuel : Nat) (parts : Li
 open Exec in
 theorem Exec.Tabled.proved {P : Package} {w : Way} {l : Leaf} {L : Lowered} (sane : P.sane = true)
     (bare : P.spec.receive.all (fun m => m.inputs.isEmpty && m.outputs.isEmpty) = true) (mem : w ∈ ways P.spec)
-    (route : ∀ f ∈ w.route P.spec, f ∈ l.state.path) (low : l.lowers P L = true) (cond : Tabled P w l L) :
+    (route : ∀ f ∈ w.route P.spec, f ∈ l.state.path) (low : l.lowers P P.room L = true) (cond : Tabled P w l L) :
     l.Proved P (w.doors P) := by
   unfold Tabled at cond
   unfold Leaf.Proved
@@ -190,7 +191,7 @@ theorem Exec.Way.holds_sound {P : Package} {N : Needs} {c : Code} {fuel : Nat} {
         | .closed => x.1.held P (w.doors P) = true
         | .void => x.1.Void
         | .table _ | .barred _ | .fitted .. => x.1.Proved P (w.doors P) := by
-  simp only [Way.holds,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at here
+  simp only [Way.holds,P.wide_is,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at here
   obtain ⟨run,leaves⟩ := here
   split at run
   · next ls eq =>

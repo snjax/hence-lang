@@ -570,10 +570,10 @@ private structure Fitted where
 
 /-- The code may read a value back that it has just stored, before the last change of the entry. If the accesses to the storage
 make sense once such values fit their bits, this is what the path owes first. -/
-private def fits (P : Package) (tag : String → Name) (l : Exec.Leaf) : MetaM (Option Fitted) := do
-  let fs := l.loose P
+private def fits (P : Package) (room : String → Place → Nat) (tag : String → Name) (l : Exec.Leaf) : MetaM (Option Fitted) := do
+  let fs := l.loose P room
   if fs.isEmpty then return none
-  let (.ok asked,.ok tables) := ((l.owing fs).lower P,(l.knowing fs).lower P) | return none
+  let (.ok asked,.ok tables) := ((l.owing fs).lower P room,(l.knowing fs).lower P room) | return none
   let name := fun {α : Type} [ToExpr α] (t : String) (type : Name) (x : α) => do discard <| define (tag t) (.const type []) (toExpr x)
   name "owing" ``Exec.Leaf (l.owing fs)
   name "asked" ``Exec.Lowered asked
@@ -591,8 +591,10 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     (bad : Exec.Leaf → Option String) (condition : Expr → Expr → MetaM Expr)
     (goal : Name → Name → Exec.Leaf → Option (MVarId → Tactic.TacticM Unit))
     (known : Option (Name → Name → Exec.Leaf → Known) := none) (common : Array Common := #[]) (before : List Exec.Leaf := [])
-    (fitting := false) (tables : Exec.Leaf → Except String Exec.Lowered := fun l => l.lower s.P) : TermElabM (Expr × Expr) := do
+    (fitting := false) (tables : (String → Place → Nat) → Exec.Leaf → Except String Exec.Lowered := fun room l => l.lower s.P room) : TermElabM (Expr × Expr) := do
   let filter := hence.core.only.get (← getOptions)
+  let widths := s.P.widths
+  let room := s.P.wide widths
   let basis := fun t => mkApp (.const ``Exec.Basis.table []) t
   let excluded := fun t => mkApp (.const ``Exec.Basis.barred []) t
   -- every path with its table, if it has one
@@ -621,11 +623,11 @@ def Session.paths (s : Session) (index : Nat) (label : String) (method : Option 
     let mut seen : Option Expr := none
     let mut fitted : Option Fitted := none
     unless locked && debts.isEmpty do
-      match tables l with
+      match tables room l with
       | .error e =>
-        if debts.isEmpty && fitting then fitted ← fits s.P tag l
+        if debts.isEmpty && fitting then fitted ← fits s.P room tag l
         if debts.isEmpty && known.isSome then
-          seen := some (← define (tag "glimpse") (.const ``Exec.Lowered []) (toExpr (l.glimpse s.P)))
+          seen := some (← define (tag "glimpse") (.const ``Exec.Lowered []) (toExpr (l.glimpse s.P room)))
         debts := ({debt with reason := "layout", goal := e},m!"{at_}: {e}") :: debts
       | .ok low => if debts.isEmpty then table := some (← define (tag "tables") (.const ``Exec.Lowered []) (toExpr low))
     found := found.push (leaf,match table,seen with
@@ -1036,7 +1038,7 @@ def Session.creation (s : Session) (name init : Name) (code : EVM.Bytes) (need :
           package := s.package, spec := s.P.spec, facts := s.root, clock := s.P.clock, leaf := leaf, low := low, method := method
           flow := flow, kind := l.kind, inputs := s.P.spec.creation.inputs, first := true, computed := s.P.recipes
           start := code.length, texts := s.texts s.P.spec.creation.inputs, behind := s.behind, parts := s.P.parts} g)
-      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves) (tables := fun l => l.laid s.P)
+      (before := if (hence.core.since.get (← getOptions)).isEmpty then [] else leaves) (tables := fun room l => l.laid s.P room)
     s.settle
     let part ← define (name ++ `part) (.const ``Exec.Part []) part
     theorem_ (name ++ `paths) (← inferType proof) proof

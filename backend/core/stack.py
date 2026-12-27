@@ -157,14 +157,15 @@ def leaf(kind, weight):
 
 
 class Scheduler:
-    def __init__(self, graph, weight=1.0, width=48):
+    def __init__(self, graph, weight=1.0, width=48, sparse=False, failures=False):
+        self.sparse, self.failures = sparse, failures
         self.g, self.weight, self.width = graph, weight, width
         self.live = graph.liveness()
         self.leaves = {n: leaf(k, weight) for n, k in graph.leaves.items()}
 
     def price(self, a):
         if isinstance(a, int):
-            code, gas = constant(a, self.weight)
+            code, gas = constant(a, self.weight, self.sparse)
         elif a in self.leaves:
             x = self.leaves[a]
             return x.gas + self.weight*(len(x.code) if x.size is None else x.size)
@@ -173,7 +174,7 @@ class Scheduler:
         return gas + self.weight*len(code)
 
     def load(self, a):
-        return constant(a, self.weight)[0] if isinstance(a, int) else self.leaves[a].code
+        return constant(a, self.weight, self.sparse)[0] if isinstance(a, int) else self.leaves[a].code
 
     def moves(self, path, labels):
         out = []
@@ -268,6 +269,8 @@ class Scheduler:
         """
         insts = block.insts
         term = block.term
+        if (cold := self.refusal(insts, entry)) is not None:
+            return cold
         n = len(insts)
         full = (1 << n) - 1
         deps = self.dependencies(insts)
@@ -379,6 +382,26 @@ class Scheduler:
             if code:
                 items.append(code)
         return best[0], items[::-1], best[2]
+
+    def refusal(self, insts, entry):
+        """The code of a revert with a fixed reason. What differs between reasons comes first and the rest in one order, so that
+        they can share it. Such a path fails anyway, so only bytes count."""
+        *stores, last = insts or [None]
+        if last is None or last.op != "revert" or not stores or not self.failures or any(
+                i.op != "mstore" or not all(isinstance(a, int) for a in i.args) for i in stores):
+            return None
+        short = lambda x: constant(x, 100.0)[0]
+        words = {i.args[0]: i.args[1] for i in stores}
+        if any(at % 32 for at in words):
+            return None  # a reordered store could overwrite part of a neighbour
+        off, size = last.args
+        late = sorted((at for at in words if at > 32), reverse=True)        # what depends on the reason, the last word first
+        far, near = late[:-2], late[-2:]
+        code = [short(size), *(short(words[at]) for at in near)]
+        code += [short(words[at])+short(at)+b"\x52" for at in far]
+        code += [short(at)+b"\x52" for at in near[::-1]]
+        code += [short(words[at])+short(at)+b"\x52" if words[at] != at else short(at)+b"\x80\x52" for at in sorted(set(words)-set(late))]
+        return 0, [b"".join(code)+short(off), ("op", "revert", last, entry)], entry
 
     def burden(self, stack):
         return sum(0.5 if x is None else 0 for x in stack) + 4*max(0, len(stack)-12)

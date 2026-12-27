@@ -1866,7 +1866,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         if "parted" in reasons:
             report["storage"]["apart"] = reasons["parted"]["methods"]
         report["storage"] |= reasons
-        if not apart and "parted" not in reasons and "packing" not in out.left and (closer := share.closer(out.program, codegen.Options(packing=True, stored=kept, fixed=bool(out.holes)), spec)):
+        if not apart and "parted" not in reasons and "packing" not in out.left and (closer := share.closer(out.bare, codegen.Options(packing=True, stored=kept, fixed=bool(out.holes)), spec)):
             placed([at for row in closer for at in row["limits"]], version["files"])
             report["storage"]["closer"] = closer
         if apart:

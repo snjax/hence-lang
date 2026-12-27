@@ -48,9 +48,9 @@ def reduce(program, options, library):
     """
     options = replace(options, runs=codegen.Options.runs, search=False)
     best, kept = codegen.compiled(program, options, None, library), {}
-    while best.program.others:
+    while best.bare.others:
         before, found = claims(best), []
-        for other in best.program.others if None not in before.values() else ():
+        for other in best.bare.others if None not in before.values() else ():
             try:
                 out = codegen.compiled(other()[0], options, None, library)
             except IRError as exc:
@@ -65,7 +65,7 @@ def reduce(program, options, library):
         if price(out) >= price(best):
             break
         best = out
-    return replace(best.program, others=(), kept=kept)
+    return replace(best.bare, others=(), kept=kept)
 
 
 def length(program):
@@ -84,7 +84,7 @@ def copied(out, runs):
 
 def untried(out, options):
     """The fixed fields for which `gather` might have found something, but the contract is too long to try it by default."""
-    return [] if options.search or length(out.program) <= SMALL else sorted({name for _, name in copied(out, codegen.Options.runs)})
+    return [] if options.search or length(out.bare) <= SMALL else sorted({name for _, name in copied(out, codegen.Options.runs)})
 
 
 def gather(program, options, library):
@@ -102,9 +102,9 @@ def gather(program, options, library):
         best = best or codegen.compiled(program, options, None, library)
         saved = {f: n for f, n in copied(best, options.runs).items() if f not in tried}
         if not saved:
-            return best.program
+            return best.bare
         tried.add(field := max(saved, key=lambda f: (saved[f], f)))
-        out = codegen.compiled(replace(best.program, rows=best.program.rows | {field}), options, None, library)
+        out = codegen.compiled(replace(best.bare, rows=best.bare.rows | {field}), options, None, library)
         before, after = claims(best), claims(out)
         if [m for m, c in after.items() if c is None] == [m for m, c in before.items() if c is None] and \
                 target(out, after, options, options.runs) < target(best, before, options, options.runs):
@@ -125,6 +125,7 @@ def routines(build):
         for name in build.functions:
             shares[name] = list(pool.map(build.function, [name]*len(options), [frames]*len(options), options))
             frames[name] = max(r.g.top for r in shares[name])
+            build.ways[name] = max((r.source.through() for r in shares[name]), key=sum)
         work = {(m, k): pool.submit(build.method, m, frames, o) for m in build.methods for k, o in enumerate(options)}
         for m in build.methods:
             methods[m] = [work[m, k].result() for k in range(len(options))]

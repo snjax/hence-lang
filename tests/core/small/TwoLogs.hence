@@ -1,0 +1,25 @@
+// VERIFIED
+// Two methods call another contract through one transition that gives nothing back. It gets its arguments in the order in
+// which the methods have them on the stack, and hands back no word that would be dropped.
+contract TwoLogs {
+  interface Feed {
+    view sink(): address
+    view amount(): UInt
+  }
+  interface Sink { note(value: UInt) }
+  endpoint Log using Sink
+  endpoint Source using Feed
+  transition publish(log: Log, value: UInt) { call log.note(value) }
+
+  external forward(feed: Source) {
+    let out = call feed.sink()
+    let n = call feed.amount()
+    publish(out, n)
+  }
+  external record(feed: Source) {
+    let out = call feed.sink()
+    let n = call feed.amount()
+    publish(out, n)
+    return true
+  }
+}

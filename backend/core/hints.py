@@ -191,7 +191,7 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
               and (split or block.loop is not None)]
     out += [{"name": f"_{i}", "at": ["stack", i]} for i, _ in graven]
     are = [["=", ["stack", i], list(kind)] for i, kind in graven]
-    tested = decided(g, terms, branch, split[1]) if branch and block.loop is None else set()
+    tested = decided(g, terms, branch, split[1], layout) if branch and block.loop is None else set()
     out += [{"name": x, "at": ["stack", i]} for i, x in enumerate(layout) if x in tested]
     d = {"id": routine.label(b), "pc": marks[routine.label(b)], "kind": "loop" if block.loop is not None else "join",
          "method": routine.prefix, "line": block.line, "vars": out, "depth": len(layout),
@@ -284,13 +284,22 @@ def cut(routine, b, marks, selector, split=None, found=None, branch=None):
 LIGHT = {"lt", "gt", "slt", "sgt", "eq", "iszero", "xor", "and", "or", "add", "sub", "shl", "shr", "not", "byte"}
 
 
-def decided(g, terms, branch, between):
-    """Words that may have a known value in one arm, because it has tested them. The checker writes the value then."""
+def decided(g, terms, branch, between, held=()):
+    """Words that may have a known value in one arm, because it has tested them. The checker writes the value then.
+
+    A word that is `held` and only says whether a tested one is zero has a known value, too."""
     out, todo = set(), [g.blocks[branch].term[1]]
     for b in between:
         todo += [i.args[0] for i in g.blocks[b].insts if i.op == "guard"]
         if g.blocks[b].term[0] == "branch":
             todo.append(g.blocks[b].term[1])
+
+    def root(x):
+        while (i := terms.defs.get(x)) and i.op == "iszero":
+            x = i.args[0]
+        return x
+    roots = set(map(root, todo))
+    out |= {x for x in held if isinstance(x, str) and root(x) != x and root(x) in roots}
     while todo:
         x = todo.pop()
         i = terms.defs.get(x)
@@ -411,14 +420,26 @@ def statement(routine, b, branch, terms, params, kept, found):
             return {}
 
     def checked(x):
-        """What the code has checked between the branch and the end of the block x: word -> condition."""
-        out = {}
-        while x != branch:
-            for i in routine.g.blocks[x].insts:
-                if i.op == "guard":
-                    out |= passed(i.args[0])
-            x = above[x]
-        return out
+        """What the code has checked between the branch and the end of the block x: word -> condition. Where ways meet, it
+        is what each of them has checked."""
+        known = {branch: {}}
+
+        def within(x, y):
+            while y in between and y != x:
+                y = above.get(y)
+            return x == y
+
+        def upto(x):
+            if x not in known:
+                # The way back to the head of a loop has passed the head.
+                ways = [upto(y) for y in came[x] if (y == branch or y in between) and not within(x, y)]
+                first, *others = ways or [{}]
+                known[x] = {w: e for w, e in first.items() if all(e in o.values() for o in others)}
+                for i in routine.g.blocks[x].insts:
+                    if i.op == "guard":
+                        known[x] |= passed(i.args[0])
+            return known[x]
+        return upto(x)
     tests = [checked(x) for x in came[b]]
     first, *others = [list(t.values()) for t in tests]
     law += [e for k, e in enumerate(first) if e not in law and e not in first[:k] and all(e in o for o in others)]

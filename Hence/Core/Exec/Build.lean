@@ -174,11 +174,11 @@ def Leaf.agrees (P : Package) (l : Leaf) : Bool :=
     h.field != g.field || h.keys != g.keys || h.part != g.part || l.fills h == l.fills g
 
 /-- What a path of the initcode writes, to the storage and to the code. -/
-def Leaf.laid (P : Package) (l : Leaf) : Except String Lowered :=
-  (l.lower P true).map fun L => {L with writes := L.writes ++ l.graves P}
+def Leaf.laid (P : Package) (R : String → Place → Nat) (l : Leaf) : Except String Lowered :=
+  (l.lower P R true).map fun L => {L with writes := L.writes ++ l.graves P}
 
-def Leaf.lays (P : Package) (l : Leaf) (L : Lowered) : Bool :=
-  match l.laid P with | .ok K => decide (K = L) | .error _ => false
+def Leaf.lays (P : Package) (R : String → Place → Nat) (l : Leaf) (L : Lowered) : Bool :=
+  match l.laid P R with | .ok K => decide (K = L) | .error _ => false
 
 /-- A field in the code has no place in the storage, and it is no word of a long string. -/
 def _root_.Hence.Core.Package.codeOnly (P : Package) : Bool :=
@@ -196,9 +196,10 @@ def Package.checkInit (P : Package) (init : Bytes) (n need fuel : Nat) (part : P
   (match exec (Code.ofBytes init) fuel (birthRoute n).start with
     | .ok ls => decide (ls = part.map (·.1))
     | .error _ => false) &&
+  let widths := P.widths
   part.all fun (l,b) => l.plain && (l.owed.isNone && l.state.sent.isEmpty) && decide (l.state.need ≤ need) &&
     decide (l.state.cost + EVM.Deployment.deposit P.runtime ≤ need) &&
-    (match b with | .table L => l.lays P L | .closed | .void | .barred _ | .fitted .. => true) &&
+    (match b with | .table L => l.lays P (P.wide widths) L | .closed | .void | .barred _ | .fitted .. => true) &&
     (l.kind != .returned || (l.carries P init && l.agrees P))
 
 namespace Exec
@@ -444,10 +445,10 @@ theorem Leaf.graves_fixed (wf : σ.WF) (holds : l.state.holds σ) (agrees : l.ag
     exact (apart h mh).1.2 x mx (ex.trans e)
 
 omit H in
-theorem Leaf.lays_is {L : Lowered} (h : l.lays P L = true) :
-    ∃ K, l.lower P true = .ok K ∧ L = {K with writes := K.writes ++ l.graves P} := by
+theorem Leaf.lays_is {L : Lowered} (h : l.lays P P.room L = true) :
+    ∃ K, l.lower P P.room true = .ok K ∧ L = {K with writes := K.writes ++ l.graves P} := by
   unfold Leaf.lays Leaf.laid at h
-  cases e : l.lower P true with
+  cases e : l.lower P P.room true with
   | error => rw [e] at h; cases h
   | ok K => rw [e] at h; exact ⟨K,rfl,(of_decide_eq_true h).symm⟩
 
@@ -457,7 +458,7 @@ open Exec in
 theorem Package.checkInit_sound {P : Package} {init : Bytes} {n need fuel : Nat} {part : Part}
     (ok : P.checkInit init n need fuel part = true)
     (all : ∀ y ∈ part, Founding P n y.1 y.2) : P.Built init need := by
-  simp only [checkInit,Bool.and_eq_true,decide_eq_true_eq] at ok
+  simp only [checkInit,P.wide_is,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨rfl,sane⟩,fits⟩,size⟩,deposit⟩,apart⟩,run⟩,each⟩ := ok
   have wire : P.spec.creation.inputs.all Abi.Slot.taken = true := by
     simp only [Package.sane,Abi.static,Bool.and_eq_true] at sane
