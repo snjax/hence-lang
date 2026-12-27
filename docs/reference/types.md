@@ -172,6 +172,8 @@ Meaning: `index` in [`Ty`](../../Hence/Core/Spec/Syntax.lean), the numbers below
 
 `UInt[Side]` has one number for each member of `Side`. `x[buy]` is one of them, and so is `x[s]` for an argument `s: Side`.
 
+A numeric list length or a text capacity must be between 1 and 65,536 inclusive. The limit on stored text is smaller. A relation key or an entity key must be a single value. To index positions separately, use a relation such as `relation seat(address, UInt): UInt`.
+
 `address[3]` is a list with a fixed length. Its members are `x[0]`, `x[1]` and `x[2]`. The index is a number or a [`const`](expressions.md#constants), and not a value of the call:
 
 <!-- around: contract Owners { HERE } -->

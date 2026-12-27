@@ -100,6 +100,17 @@ private def Built.fields (b : Built) (group : String) (keys : List Resolved) (ps
     let some t := p.type | throw s!"{p.name} has no type"
     b.table s!"{group}.{p.name}" group keys (← b.g.resolve t)
 
+/-- References to a local curve variable, including in list indices and call arguments. -/
+private partial def usesLocal (name : String) : Term → Bool
+  | .name x => x == name
+  | .num _ | .hex .. | .address _ | .text _ => false
+  | .not t | .field t _ => usesLocal name t
+  | .at x y | .bin _ x y => usesLocal name x || usesLocal name y
+  | .ite c x y => usesLocal name c || usesLocal name x || usesLocal name y
+  | .app _ xs | .tuple xs | .vector xs => xs.any (usesLocal name)
+  | .invoke t _ xs => usesLocal name t || xs.any (usesLocal name)
+  | .over _ x _ body => x != name && usesLocal name body
+
 def declare (b : Built) : Decl → M Built
   | .const x set t => do
     if (b.g.consts.lookup x).isSome then throw s!"{x} is declared twice"
@@ -124,6 +135,10 @@ def declare (b : Built) : Decl → M Built
   | .curve name ps d lets eq => do
     b.g.checkNames (ps ++ (d :: lets.map (·.1)).map ({name := ·}))
     unless eq matches .bin ">=" _ _ | .bin "<=" _ _ do throw (notCurve name)
+    let mut uses := [eq]
+    for (x, rhs) in lets.reverse do
+      unless uses.any (usesLocal x) do throw s!"{name} does not use {x}, so leave this let out"
+      uses := rhs :: uses
     return {b with g := {b.g with curves := (name,ps,d,lets,eq) :: b.g.curves}}
   | .function name ps t => do
     b.g.checkNames ps

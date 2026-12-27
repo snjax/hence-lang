@@ -1423,6 +1423,67 @@ The key of a record can be the address of another contract. `Source(m)` is then 
   }
 ```
 
+### `total is a field and has no keys, so write total without parentheses`
+
+```diff
+  contract A {
+    state total: UInt
+-   external f(n: UInt) { total() = n }
++   external f(n: UInt) { total = n }
+  }
+```
+
+### `a key is one value, and address[2] is a list. Give the relation one key more for the place in the list`
+
+A key is compared as a whole, and a list has no such comparison.
+
+```diff
+  contract A {
+-   relation seats(address[2]): UInt
+-   external f(a: address, n: UInt) { seats(a) = n }
++   relation seats(address, UInt): UInt
++   external f(a: address, n: UInt) { seats(a, 0) = n }
+  }
+```
+
+### `a list or a text has a length from 1 to 65536, and not 0. More values are a relation with a number as its key`
+
+A list stands in the calldata, the code or the storage as a whole, value by value.
+
+```diff
+  contract A {
+    state x: UInt
+-   external f(n: uint256[0]) { x = 1 }
++   external f(n: uint256[2]) { require n[0] <= n[1] x = n[1] }
+  }
+```
+
+### `rate does not use low, so leave this let out`
+
+A `let` in a `curve` is a part of its formula. One that the condition does not use would look like a limit.
+
+```diff
+  contract A {
+    state x: UInt
+    curve rate(a) = k {
+-     let low = a / 2
+      k * k <= a
+    }
+    external f(n: UInt) { require rate(n) >= 5 x = n }
+  }
+```
+
+### `a relation has a key. Without one it is a field, such as state total: UInt`
+
+```diff
+  contract A {
+-   relation total(): UInt
+-   external f() { total() = 1 }
++   state total: UInt
++   external f() { total = 1 }
+  }
+```
+
 ### `a text cannot be a key. Use bytes32, or a number with the text in a field`
 
 A key fits one word of the machine. `bytes32` holds up to 32 characters.
@@ -2943,7 +3004,7 @@ A `curve` has at most 63 `let` before its equation.
     curve root(a) = r {
 -     «64|let y% = a + %|\n»
 +     «63|let y% = a + %|\n»
-      r^2 >= a + y1
+      r^2 >= a + «63|y%| + »
     }
     external f(n: UInt) { require root(n) <= 5 x = 1 }
   }
@@ -4244,6 +4305,10 @@ These messages end the command:
 | `the hints belong to a different …` | Files of two packages are mixed |
 | `hints.json does not describe a package: …` | The file was changed, or another version of Hence wrote it. Build again |
 | `the loop at pc … of … has no annotation` | The same |
+| `expected one kind of layout entry at …` | Choose one of `scalar`, `direct`, `hashed` and `steps` for this entry in `hints.json` |
+| `expected a list of steps in entry …` | Put the steps in an array, even when there is only one |
+| `expected one operation per step in entry …` | Use one of `map`, `row`, `field`, `list` and `hash` per step |
+| `expected a mapping order in entry …` | Set `map` to the string `key-slot` or `slot-key` |
 | `` … hashes the key before its slot, as Solidity does, and … the slot before its key, as Vyper does. One contract can have only one of the two orders here. Correct `map` of the wrong one in the layout of hints.json `` | Only hints from another tool than `hence build` can say this. A compiler uses one order for the whole contract, so one of the two is wrong. Code that really has both, which inline assembly can do, cannot be proved yet |
 | `the mapping of … has the order …. There are key-slot, as in Solidity, and slot-key, as in Vyper` | The same: correct `map` in the layout of `hints.json` |
 | `a named input has words, a text or bytes: …` | `named` in the layout of `hints.json` lists the inputs whose keccak the code holds as a constant, each as `{"words": [...]}`, `{"text": "..."}` or `{"bytes": "0x..."}`. `hence import` writes them so; correct the entry |

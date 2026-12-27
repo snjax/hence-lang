@@ -57,7 +57,7 @@ Endpoint    = "endpoint" name "using" Peer .
 Peer        = name [ ( "assumed" | "certified" ) name ] .
 
 Entity      = "entity" name "(" name ":" Type ")" "{" { Fields } "}" .
-Relation    = "relation" name "(" [ Type { "," Type } [ "," ] ] ")" ( ":" Type | "{" { Fields } "}" ) .
+Relation    = "relation" name "(" Type { "," Type } [ "," ] ")" ( ":" Type | "{" { Fields } "}" ) .
 State       = "state" Fields .
 Fields      = name { "," name } ":" Type .
 

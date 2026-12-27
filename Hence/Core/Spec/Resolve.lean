@@ -110,11 +110,16 @@ def locate {α} (line : Nat) (m : M α) : M α :=
 
 /- ## Types -/
 
+/-- The length of a list or a text. Without a limit the reader would not end for a slip such as an address in its place. -/
+def length (n : Nat) : M Nat := do
+  unless 0 < n && n ≤ 65536 do throw s!"a list or a text has a length from 1 to 65536, and not {n}. More values are a relation with a number as its key"
+  return n
+
 def Globals.size (g : Globals) (set : String) : M Nat :=
   match g.enums.lookup set with
   | some xs => pure xs.length
   | none => match Surface.number set with
-    | some n => pure n
+    | some n => length n
     | none => throw (if (g.types.lookup set).any (·.isEntity) then
         s!"{set} is an entity. Only an invariant covers all its records, as in `each x: {set}, …`" else s!"unknown enumeration {set}")
 
@@ -160,7 +165,7 @@ def Globals.resolve (g : Globals) (t : Type') : M Resolved := do
     | "bool" => pure ⟨⟨.bool,none⟩,.bool,.bool⟩
     | "bytes32" => pure ⟨⟨.bytes32,none⟩,.bytes32,.bytes32⟩
     | "String" => match t.size.bind Surface.number with
-      | some n => return ⟨⟨.text n,none⟩,.text n,.string⟩
+      | some n => let n ← length n; return ⟨⟨.text n,none⟩,.text n,.string⟩
       | none => throw "a text has a greatest length, such as String[64]"
     | name => match bits "uint" name, g.enums.lookup name, g.types.lookup name with
       | some n, _, _ => pure ⟨⟨.nat,none⟩,.word n,.uint n⟩
@@ -189,6 +194,7 @@ def Globals.naming (g : Globals) (t : Type') : M Resolved := do
 def Globals.keyed (g : Globals) (t : Type') : M Resolved := do
   let r ← g.resolve t
   if let .text _ := r.kind then throw s!"a text cannot be a key. Use bytes32, or a number with the text in a field"
+  if let some n := t.size then throw s!"a key is one value, and {t.name}[{n}] is a list. Give the relation one key more for the place in the list"
   if let (.nat,.word n) := (r.kind,r.ty) then if n < 256 then unlimited t else return r
   else return r
 
@@ -557,7 +563,8 @@ def Globals.place (g : Globals) (sc : Scope) : Nat → Term → M (Option Place)
     match t with
     | .name x => if (sc.names.lookup x).isSome then return none else table x []
     | .app r args =>
-      if (g.tables.lookup r).isNone then return none
+      let some info := g.tables.lookup r | return none
+      if info.keys.isEmpty then throw s!"{r} is a field and has no keys, so write {r} without parentheses"
       table r (← args.mapM (g.term sc n))
     | .field (.app r args) f =>
       if (g.tables.lookup s!"{r}.{f}").isSome && (g.types.lookup r).isNone then

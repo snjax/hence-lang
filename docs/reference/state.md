@@ -101,7 +101,7 @@ Meaning: Every field of an entity is a [`Table`](../../Hence/Core/Spec/Syntax.le
 ## Tables with several keys
 
 ```ebnf
-Relation    = "relation" name "(" [ Type { "," Type } [ "," ] ] ")" ( ":" Type | "{" { Fields } "}" ) .
+Relation    = "relation" name "(" Type { "," Type } [ "," ] ")" ( ":" Type | "{" { Fields } "}" ) .
 ```
 
 `relation allowed(Owner, Owner): bool` holds one value for each pair. A key is a type, an `entity` or an `enum`, and there can be more than two of them. With braces a relation has several fields:

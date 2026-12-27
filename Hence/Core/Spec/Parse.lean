@@ -821,6 +821,7 @@ def declaration : P Decl := do
     let name ← ident
     expect "("
     let keys ← items ")" type'
+    if keys.isEmpty then error s!"a relation has a key. Without one it is a field, such as state {name}: UInt"
     if ← sees "{" then return .relation name keys none (← braces fieldRow).flatten
     expect ":"
     return .relation name keys (some (← type')) []
