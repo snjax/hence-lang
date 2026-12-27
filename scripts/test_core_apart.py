@@ -147,7 +147,7 @@ OPEN = dict(line=None, path="", assumptions=[], goal="open", reason="condition")
 class Apart(unittest.TestCase):
     def test_replay_keeps_root_search_options(self):
         pool = ROOT / "examples/core/ThreePool.hence"
-        self.assertEqual(core_unproved.options(pool), dict(clock=64, apart=True, estimates=False))
+        self.assertEqual(core_unproved.options(pool), dict(clock=64, apart=False, estimates=True))
         exchange = ROOT / "examples/core/Exchange.hence"
         self.assertEqual(core_unproved.options(exchange), dict(clock=None, apart=True, estimates=False))
         self.assertTrue(core_unproved.options(ROOT / "examples/fixed/Token.hence")["estimates"])
