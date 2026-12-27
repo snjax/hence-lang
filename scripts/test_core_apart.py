@@ -25,6 +25,14 @@ import core_explain
 import core_solvers
 from backend.core import codegen, ir, upgrade
 
+CUBE = """contract Cube {
+  external view value(n: uint64, a: uint32) {
+    require 0 < a
+    let y = max ? { a * y + y^3 <= n }
+    return y
+  }
+}
+"""
 SHARED = """contract Shared {
   state total: uint128
   state last: uint64
@@ -138,10 +146,11 @@ OPEN = dict(line=None, path="", assumptions=[], goal="open", reason="condition")
 class Apart(unittest.TestCase):
     def build(self, source, *answers, **options):
         """What comes out, the storage of each code that was to be proved, and what the user was told."""
-        tried, answers = [], list(answers)
+        tried, answers, self.images = [], list(answers), []
 
         def verify(source, folder, *_, **__):
             places = json.loads((folder / "hints.json").read_text())["places"]
+            self.images.append((folder / "runtime.hex").read_text())
             tried.append(any(p.get("shift") for p in places.values()))
             if rows := answers.pop(0):
                 refusal = core.Rejected(rows[0].get("reason", "condition"), "open", "put(uint128)")
@@ -166,6 +175,24 @@ class Apart(unittest.TestCase):
             core.verify = real
         self.assertEqual(answers, [], "fewer proofs than expected")
         return out, tried, said.getvalue()
+
+    def test_open_root_search_is_recompiled_and_reproved(self):
+        entry = {"path": "start of the loop 2.22"}
+        out, tried, said = self.build(CUBE, [entry], None)
+        self.assertEqual((out, tried), ("apart", [False, False]))
+        self.assertIn("without trial rounds", said)
+        self.assertNotEqual(*self.images)
+        self.assertEqual(self.report["storage"], {})
+        # The second image must fail too if its proof stays open.
+        self.assertEqual(self.build(CUBE, [entry], [entry])[:2], ("open", [False, False]))
+
+    def test_root_retry_is_only_for_the_whole_program_and_a_proof_gap(self):
+        entry = {"path": "start of the loop 2.22"}
+        for extra in ({"short": True}, {"example": "a call"}, {"contract": "Other"}, {"path": "success 2.22"}):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.build(CUBE, [entry | extra])[:2], ("open", [False]))
+        self.assertEqual(self.build(CUBE, [entry], scope=core.Scope(part=(1, 2)))[:2], ("open", [False]))
+        self.assertEqual(self.build(ALONE, [entry])[:2], ("open", [False]))
 
     def test_a_proof_with_shared_words_is_enough(self):
         self.assertEqual(self.build(SHARED, None), ("shared", [True], ""))

@@ -668,22 +668,31 @@ def body(gen, p, shape, facts, known, E):
     c = Constraint(shape, known)
     if quadratic(c):
         return word(tuple(p.words(closed(gen, p, c, E))), (1 << E)-1)
+    gen.estimated = True
     bits, e = shorter(shape, facts, E)
     limit = (1 << e)-1
     start = p.one(built(shape[2], known)) if shape[2] else bound(p, c)
     g = guess(gen, p, c, start, E)
-    below = p.op("sub", g, 1)
-    fits, small = p.op("lt", below, limit-1), []        # 0 < g < limit
+    # With a common factor that fits a word the two adjacent tests can be proved directly.
+    # Wider products make a missed guess expensive, so test on either side of g there.
+    adjacent = bool(c.divisors) and p.hi(product(1, c.divisors)) < 1 << 256
+    below = g if adjacent else p.op("sub", g, 1)
+    fits, small = p.op("lt", below, limit if adjacent else limit-1), []
     for t, (_, b), n in zip(known, facts, bits):
         if n < b:
             fits = p.op("and", fits, p.truth(compare("lt", t, lit(1 << n))))
         small.append(word((p.one(t),), (1 << n)-1) if n < b else t)
     short = Constraint(shape, small)
-    # The guess and one neighbour: the next number if the test holds, else the one before.
     h = truth(p, short.holds(p, word((g,), limit)))
-    h2 = truth(p, short.holds(p, word((p.op("add", below, p.op("shl", 1, h)),), limit)))
-    found = p.op("and", fits, p.op("xor", h, h2))
-    x = p.op("add", below, h)
+    if adjacent:
+        h2 = truth(p, short.holds(p, word((p.op("add", g, 1),), limit)))
+        found = p.op("and", p.op("and", fits, h), p.op("eq", h2, 0))
+        x = g
+    else:
+        # If g passes, test g+1. Otherwise test g-1.
+        h2 = truth(p, short.holds(p, word((p.op("add", below, p.op("shl", 1, h)),), limit)))
+        found = p.op("and", fits, p.op("xor", h, h2))
+        x = p.op("add", below, h)
     out, near, far = gen.fresh(), Path(gen, p), Path(gen, p)
     near.emit("yield", x)
     far.emit("yield", *far.words(fallback(gen, far, c, E)))
@@ -824,7 +833,7 @@ def solution(gen, p, P, M, E, start):
     f = Form(p, P, M, start)
     lead = top(P)
     c = Constraint(f.shape, [word((f"a{i}",), 1) for i in range(len(f.atoms))])
-    if not c.usable():
+    if not c.usable() or (not gen.estimates and not quadratic(c)):
         return None
     inner, free, other, rest = f.shape[1]
     # A formula needs no number to start from.

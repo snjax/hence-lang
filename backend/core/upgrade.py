@@ -47,7 +47,7 @@ def mask(code):
     return bytes(out)
 
 
-def lower(version, was=None, clock=None):
+def lower(version, was=None, clock=None, *, estimates=True):
     """The program of a version, from what `core_spec.lean --version` prints, and the places of its storage.
 
     `was` holds the hints of the version that it replaces. Without them no layout is fixed and the places are None.
@@ -57,7 +57,7 @@ def lower(version, was=None, clock=None):
     from .ir import IRError
     gate = version["upgradeable"]
     whole = bool(gate or version["upgrade"])    # the other version may lack the invariant, so every field has a slot
-    program, _ = stock.lower(version["host"], clock=clock, slots=whole)
+    program, _ = stock.lower(version["host"], clock=clock, slots=whole, estimates=estimates)
     if whole:
         for b in bodies(program):
             alone(b)

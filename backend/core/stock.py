@@ -265,7 +265,7 @@ class Result:
 
 
 class Stock:
-    def __init__(self, spec, plan=None, probe=False, gone=None, clock=None):
+    def __init__(self, spec, plan=None, probe=False, gone=None, clock=None, estimates=True):
         if spec.get("format") != "hence-core-spec/1":
             raise IRError("expected hence-core-spec/1")
         if spec.get("decoding"):
@@ -282,6 +282,7 @@ class Stock:
         self.duties = []            # invariants that a method with an unknown must keep, see kept.py
         self.large, self.probe = [], probe      # values that may need more than a word. A probe logs them
         self.solvers, self.functions, self.asked = {}, {}, {}
+        self.estimates, self.estimated = estimates, False
         self.guess = lambda: None   # a likely start for the solver of the current choice
         # A first pass counts what occurs several times and with which operands.
         self.uses, self.once = {}, None
@@ -706,14 +707,14 @@ class Stock:
         """
         if self.plan is not None:
             return 0
-        kept = dict(self.uses), dict(self.solvers), dict(self.functions), list(self.notes), self.count
+        kept = dict(self.uses), dict(self.solvers), dict(self.functions), list(self.notes), self.count, self.estimated
         q = Path(self, p)
         try:
             for v in values:
                 q.words(v)
         except IRError:
             q.out = []      # a value that nobody uses may be too wide for the code
-        self.uses, self.solvers, self.functions, self.notes, self.count = kept
+        self.uses, self.solvers, self.functions, self.notes, self.count, self.estimated = kept
         return nodes(q.out)
 
     def harmless(self, p, st, e):
@@ -1425,7 +1426,7 @@ class Stock:
         out.methods = [method(m, "method") for m in spec["methods"]]
         if spec["receive"]:
             out.receive, out.any = method(spec["receive"], "receive"), spec.get("any", False)
-        out.functions = self.functions
+        out.functions, out.estimated = self.functions, self.estimated
         out.logical = True
         out.windows = {i: list(w) for w, i in self.windows.items()}
         ir.validate(out)
@@ -1447,7 +1448,7 @@ def told(s, spec, gone, clock):
         if table not in large or not computed.summed(sums):
             continue
         try:
-            free = Stock(spec, gone=gone | {table: sums}, clock=clock)
+            free = Stock(spec, gone=gone | {table: sums}, clock=clock, estimates=s.estimates)
             free.program()
             needed = computed.loose(spec, free.gone, free.large)
         except computed.Needed as exc:
@@ -1462,21 +1463,23 @@ def told(s, spec, gone, clock):
     return list(dict.fromkeys(notes))
 
 
-def lower(spec, gone=None, clock=None, slots=False):
+def lower(spec, gone=None, clock=None, slots=False, *, estimates=True):
     """The program and the facts its certificate must prove. `gone` are the fields to compute, see computed.py. With `slots`
     every other field has a slot.
 
-    With `clock` the certificate assumes block times below 2^clock, so the code may do so too."""
+    With `clock` the certificate assumes block times below 2^clock, so the code may do so too.
+    With estimates off, use the general root search instead of testing neighbours of a trial value."""
     source, spec, gone = spec, texts.rewrite(spec), gone or {}
-    s = Stock(spec, gone=gone, clock=clock)
+    make = partial(Stock, spec, gone=gone, clock=clock, estimates=estimates)
+    s = make()
     program = s.program()
     if s.uses or any(site.count > 1 for site in s.sites.values()):
-        s = Stock(spec, s, gone=gone, clock=clock)
+        s = make(s)
         program = s.program()
     if needed := computed.loose(spec, gone, s.large):
         raise needed
     if s.large and not any(excess.creates(m["body"]) for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m):
-        probe = Stock(spec, probe=True, gone=gone, clock=clock)
+        probe = make(probe=True)
         found = excess.Search(spec, probe.program()).find()
         if found:
             table, line = probe.large[found[0]]
@@ -1485,7 +1488,7 @@ def lower(spec, gone=None, clock=None, slots=False):
             for t, *sums in () if slots else computed.candidates(spec, gone):
                 if t == table and computed.summed(sums):
                     try:
-                        return lower(source, gone | {t: sums}, clock)
+                        return lower(source, gone | {t: sums}, clock, estimates=estimates)
                     except computed.Needed as exc:
                         if exc.table == table:
                             but = f". Without a slot it could have any size, but in line {exc.line} {exc.reader('its value')}"
@@ -1498,7 +1501,7 @@ def lower(spec, gone=None, clock=None, slots=False):
     kept.check(s, program)
     if not slots:
         s.notes = told(s, spec, gone, clock)
-    program.others = () if slots else tuple(partial(lower, source, gone | {t: sums}, clock) for t, *sums in computed.candidates(spec, gone))
+    program.others = () if slots else tuple(partial(lower, source, gone | {t: sums}, clock, estimates=estimates) for t, *sums in computed.candidates(spec, gone))
     program.notes, program.tops = s.notes, share.widths(spec, [t["name"] for t in source["tables"] if texts.is_text(t["value"])])
     return program, s.notes
 

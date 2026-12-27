@@ -1818,7 +1818,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         if address is not None and places:
             raise Rejected("unsupported", "a version that replaces another one cannot use a library yet")
 
-        def compiled(packing, stored=()):
+        def compiled(packing, stored=(), program=program, places=places):
             options = codegen.Options(packing=packing, stored=stored, **({} if runs is None else {"runs": runs, "search": True}))
             if address is None:
                 made = codegen.compile(program, options, places=places, library=library), None, None
@@ -1856,16 +1856,28 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
             limited = QUESTIONS if shares(out) or out.holes else 0
             report = verify(source, folder, limit, callees, first, clock, scope, search=True, questions=limited)
         except Rejected as exc:
-            ways = simpler(out, hints, exc) if stuck(exc) else []
-            for n, (kept, reasons) in enumerate(ways, 1):
+            if not stuck(exc):
+                raise
+            ways = [(False, kept, why) for kept, why in simpler(out, hints, exc)]
+            # An estimate and its neighbours add branches to the proof at loop entry. Try the general
+            # search on the same layout first. Never change the search for a subset of its paths.
+            if not scope and out.program.estimated and any(
+                row.get("reason") == "condition" and not row.get("contract") and (row.get("path") or "").startswith("start of the loop ")
+                for row in exc.open):
+                ways.insert(0, (True, (), {}))
+            for n, (direct, kept, reasons) in enumerate(ways, 1):
                 last = n == len(ways)
                 try:
-                    out, *rest = compiled(not apart and "parted" not in reasons, kept)
+                    if direct:
+                        out, *rest = compiled(not apart, kept, *upgrade.lower(version, was, clock, estimates=False))
+                    else:
+                        out, *rest = compiled(not apart and "parted" not in reasons, kept)
                 except (ir.IRError, Rejected):
                     if last:
                         raise exc from None
                     continue
-                print(f"{spec['name']}: {changed(reasons)}", file=sys.stderr, flush=True)
+                message = "a loop proof stays open. Trying the general root search without trial rounds" if direct else changed(reasons)
+                print(f"{spec['name']}: {message}", file=sys.stderr, flush=True)
                 reasons = reasons | lengthy(out)
                 hints = written(folder, out, *rest, example, reasons)
                 try:
@@ -1892,7 +1904,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         for row in exc.open:
             if line and row["method"] == "constructor" and not row.get("line") and not row.get("contract"):
                 row |= {"line": line} | ({"file": file} if file else {})
-        unlimited(exc.open, program.notes, clock, {m["signature"]: m["name"] for m in spec["methods"]})
+        unlimited(exc.open, out.program.notes, clock, {m["signature"]: m["name"] for m in spec["methods"]})
         timeless(exc.open, spec, clock)
         wordy(exc.open, spec)
         unproved(exc.open)
