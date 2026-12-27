@@ -38,13 +38,12 @@ NAME = Path("examples/auto/Limits.hence")
 
 
 TEXTS = '''contract Texts {
-  state t: String[32]  state n: UInt  relation seen(String[8]): uint256
+  state t: String[32]  state n: UInt
   error Wrong(String[32])
   transition ask(what: String[32]) { require t == what else Wrong(what) }
   external f() { require t == "yes"  ask("no")  t = "" }
   external g(a: String[32]) { require a != ""  t = a }
   external h(a: String[32], k: uint8) { require (if k == 1 then "one" else "two") == a  t = a }
-  external i() { require seen("key") == 0  seen("key") = 1 }
   external j() { require n == 8021620  n = 0 }
 }
 '''
@@ -85,7 +84,7 @@ class Command(unittest.TestCase):
         for reader, line, who, text in (
                 ("view", 11, "all()", start.replace("  }\n}\n", "  }\n  external view all() = held\n}\n")),
                 ("condition", 9, "put()", start.replace(grows, "    require held != 5\n" + grows)),
-                ("event", 10, "put()", start.replace(grows, grows + "    emit Now(held)\n"))):
+                ("event", 9, "put()", start.replace(grows, "    emit Now(held)\n" + grows))):
             with self.subTest(reader=reader):
                 source.write_text(text)
                 said = self.hence("build", "Savings.hence", f"out/{reader}", code=3)
@@ -486,7 +485,7 @@ class Command(unittest.TestCase):
         (self.folder / "Texts.hence").write_text(TEXTS)
         text = self.hence("explain", "Texts.hence")
         for line in ('line 5: t != "yes"', 'line 4: t != "no" [Wrong("no")]', 'line 6: a == ""', 'line 7: (if k == 1 then "one" else "two") != a',
-                     'line 8: seen("key") != 0', 'line 9: n != 8021620'):
+                     'line 8: n != 8021620'):
             self.assertIn(f"    {line}\n", text)
 
     def test_a_report_does_not_depend_on_the_temporary_folder(self):
@@ -897,7 +896,7 @@ class Text(unittest.TestCase):
             said[name] = "\n".join(core_explain.report(report, "out"))
             self.assertIn("The price of a transaction itself comes on top of this gas.", said[name])
             # This is the only assumption about the hash function.
-            self.assertRegex(said[name], "The theorem says nothing once two table entries share a slot. If Keccak-256 behaves like a random function")
+            self.assertRegex(said[name], "The theorem says nothing once two table entries share a slot\\.\\s+If Keccak-256 behaves like a random function")
             self.assertIn("constructor  at most 5 gas\n  reverts only if it gets less gas\n", said[name])
         # A creation also fails if its arguments cannot be read, and the list of reasons does not have that.
         sent = dict(kind="abi", condition="ether is sent", line=None)

@@ -1258,8 +1258,10 @@ class Stock:
             bound_of(self.tables[table]["value"]) is not None or any(u.kind == "sub" for u in us))}
         risky -= {plan[0] for plan in plans if id(plan) in checked and bound_of(self.tables[plan[0]]["value"]) is None}
         plans.sort(key=lambda plan: plan[0] not in risky)
-        for name, args, _ in st.logs:
+        line = p.line
+        for name, args, p.line in st.logs:
             wires(p, args, self.events[name]["inputs"])
+        p.line = line
         for plan in plans:
             table, keys, cond, us, now = plan
             q = p if cond is None else Path(self, p)
