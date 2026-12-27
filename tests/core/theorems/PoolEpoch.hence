@@ -1,0 +1,11 @@
+contract PoolEpoch {
+  interface Listener { changed() }
+  endpoint Hook using Listener
+  state epoch: uint256
+
+  external advance(target: Hook) {
+    let next = epoch + 2
+    call target.changed() during (advance)
+    epoch = next
+  }
+}

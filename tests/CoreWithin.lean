@@ -116,16 +116,21 @@ example (trace : Life EtherJar.spec) (owners : Group) (onlyOwners : trace.others
     trace.gain owners ether + trace.now.deposits ≤ 0 := by
   auto_hence
 
-/- Only a serial execution issues a distinct ticket to every visitor. -/
-hence_import Turnstile from "core/theorems/Turnstile.hence"
+/- A successful call advances the epoch by two. A nested call can observe the same starting epoch. -/
+hence_import PoolEpoch from "core/theorems/PoolEpoch.hence"
 
-example (trace : Life Turnstile.spec) (_ : trace.uninterrupted) :
-    trace.now.tickets = trace.entries.length := by auto_hence
+example (run : Life PoolEpoch.spec) (_ : run.uninterrupted) :
+    run.now.epoch = run.entries.length * 2 := by
+  auto_hence
 
-example (trace : Life Turnstile.spec) (flat : ∀ entry ∈ trace.calls, entry.inside = []) :
-    trace.now.tickets = trace.entries.length := by auto_hence
+example (run : Life PoolEpoch.spec) (_ : ∀ call ∈ run.calls, call.inside = []) :
+    run.now.epoch = run.entries.length * 2 := by
+  auto_hence
 
-/-- error: by_calls: with `during` a statement can speak about the state now, at the start, and one gain. This one says more:
-life.now.tickets = life.entries.length -/
-#guard_msgs in
-example (trace : Life Turnstile.spec) : trace.now.tickets = trace.entries.length := by auto_hence
+/--
+error: by_calls: with `during` a statement can speak about the state now, at the start, and one gain. This one says more:
+life.now.epoch = life.entries.length * 2
+-/
+#guard_msgs (error) in
+example (run : Life PoolEpoch.spec) : run.now.epoch = run.entries.length * 2 := by
+  auto_hence
