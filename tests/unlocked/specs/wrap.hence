@@ -1,0 +1,23 @@
+// Counts what comes in and does not check its sums, as `unchecked` of Solidity does. The code has no lock.
+interface CoinMethods {
+  pull(address, uint256)
+}
+
+contract Wrap {
+  endpoint Coin using CoinMethods
+  state coin: Coin
+  state total: uint256
+  relation shares(address): uint256
+
+  constructor(coin_: Coin) { coin = coin_ }
+
+  external view coin(): address { return coin }
+  external view total(): uint256 { return total }
+  external view shares(who: address): uint256 { return shares(who) }
+
+  external join(value: uint256) {
+    call coin.pull(caller, value) during any else its reason
+    shares(caller) = (shares(caller) + value) % 2^256
+    total = (total + value) % 2^256
+  }
+}

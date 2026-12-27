@@ -19,7 +19,7 @@ FOLDER = ROOT/"tests/unlocked"
 # What an open row has to say. MOST is the balance that no specification reaches.
 MOST = 2**256 - 1
 # The answer that they copy can have any length, so `take` has no gas bound.
-ENDLESS = {"its", "its-drops", "plain", "absent", "absent-other", "absent-not", "locked", "locked-hole", "locked-early", "bell", "stale"}
+ENDLESS = {"wrap", "its", "its-drops", "plain", "absent", "absent-other", "absent-not", "locked", "locked-hole", "locked-early", "bell", "stale"}
 # The code fails without data after the debit and before the call. No commit fails there, so the source would have to.
 GIVES_UP = r'"owed" \[sender\] < amount ∨'
 UNKNOWN = "no normal form of the specification was found here"
@@ -28,6 +28,8 @@ UNKNOWN = "no normal form of the specification was found here"
 OLD_LOOK = "it is not proved that this path is impossible"
 # Somebody can have changed the total during the call.
 CHANGED = r'^amount ≤ s\S* "total" \[\]$'
+# Code that other tests use as well.
+ELSEWHERE = {"wrap": ROOT/"tests/forms/Wrap/solc-0.8.26-legacy-200"}
 CASES = {
     # name: code, source, what one open row has to match, what none may match
     "right": ("till", "till", None, None),
@@ -45,6 +47,9 @@ CASES = {
     # Without a lock nothing can keep plain ether out during the call.
     "does not say that plain ether can come in": ("pass", "pass-partly", r"Exec\.Offered", None),
     "sends another amount before any write": ("pass-free", "pass", "= amount", None),
+    # solc 0.8.26 with `unchecked { x += n; }`.
+    "adds without a check": ("wrap", "wrap", None, None),
+    "adds without a check, and the source has one": ("wrap", "wrap-checked", rf'% {MOST+1} =\s+s "total" \[\] \+ value$', None),
     # A reason behind a call covers every way in which the call can fail.
     "gives a reason if the token fails": ("says", "says", None, None),
     "gives another reason than the source": ("says-wrong", "says", r'Abi\.message "no transfer"', None),
@@ -82,8 +87,8 @@ def run(code, source):
     with tempfile.TemporaryDirectory() as d:
         work, package, spec = Path(d)/"work", Path(d)/"package", FOLDER/f"specs/{source}.hence"
         lift = [sys.executable, "-B", "-m", "backend.lift"]
-        subprocess.run([*lift, "lift", FOLDER/f"code/{code}", "-o", work], cwd=ROOT, check=True, capture_output=True, text=True)
-        method = "pass" if code.startswith("pass") else "take"
+        subprocess.run([*lift, "lift", ELSEWHERE.get(code, FOLDER/f"code/{code}"), "-o", work], cwd=ROOT, check=True, capture_output=True, text=True)
+        method = "pass" if code.startswith("pass") else "join" if code == "wrap" else "take"
         if not code.startswith(("pair", "vyper")):      # for these the link finds out itself that there is no bound
             (work/"link.json").write_text(json.dumps({"gas": {f"{method}(uint256)": None if code in ENDLESS else 200000}}))
         subprocess.run([*lift, "link", work, spec, "-o", package], cwd=ROOT, check=True, capture_output=True, text=True)
