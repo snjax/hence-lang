@@ -158,7 +158,7 @@ CASES = {
         "both fields in one place": places(token=lambda p: p["rate"]),
         "a place one byte too far": moved("rate", 1),
         "a place that covers the instruction": moved("rate", -1),
-        # core-audit: the first byte decides whether the machine takes the code at all, so no place may begin there.
+        # The first byte decides whether the machine takes the code at all, so no place may begin there.
         "a place at the first byte": places(rate=lambda p: {"code": [[0, 32]]}),
         "a place that nobody fills": places(rate=lambda p: {"code": [*p["rate"]["code"], [3, 32]]}),
         "a place behind the code": places(rate=lambda p: {"code": [*p["rate"]["code"], [4096, 32]]}),

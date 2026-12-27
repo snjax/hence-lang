@@ -532,6 +532,11 @@ def located(e, first):
     return ["code", *first[e[1]]] if len(e) == 3 and e[0] == "hole" else [located(x, first) for x in e]
 
 
+def named(program, family, field):
+    """The name of a field in the places."""
+    return field if program.logical else f"{family}.{field}" if field else family
+
+
 def describe(program, places, routines, shares, runtime, creation, start, marks, spots, shared, holes=(), first={}):
     """`first` is one place of each hole by its number, with its width."""
     old = {n: p for n, p in places.items() if n.startswith(upgrade.OLD)}
@@ -548,8 +553,7 @@ def describe(program, places, routines, shares, runtime, creation, start, marks,
            "methods": [], "functions": [], "cuts": [], "loops": [], "calls": []}
     for at, width, (family, field, keys) in holes:
         # These bytes of the runtime hold this entry of the field. The constructor puts it there.
-        name = field if program.logical else f"{family}.{field}" if field else family
-        index.setdefault(name, {"code": []})["code"].append([at, width, *keys])
+        index.setdefault(named(program, family, field), {"code": []})["code"].append([at, width, *keys])
     heads, tops, meets, splits = {}, {}, {}, {}
     branches = {stack: pc for pc, op, _, stack in spots if op == "branch"}
     tags = {m.signature: m.selector for m in program.methods}

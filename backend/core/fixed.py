@@ -160,9 +160,9 @@ def stores(nodes):
             yield from stores(b)
 
 
-def choose(program, constructor, names):
-    """The fields that stand in the code. `constructor` is its body with all functions expanded."""
-    fields = candidates(program)
+def choose(program, constructor, names, stored=()):
+    """The fields that stand in the code, none of `stored`. `constructor` is its body with all functions expanded."""
+    fields = {f: sizes for f, sizes in candidates(program).items() if f not in stored}
     while fields:
         try:
             settle(constructor, fields, names)

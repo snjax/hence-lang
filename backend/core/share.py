@@ -183,7 +183,7 @@ def groups(fields, profile):
 
 def engraved(program, options):
     """The fields that stand in the code. They need no slot."""
-    return codegen.engraved(program, opt.Names()) if options.fixed else {}
+    return codegen.engraved(program, opt.Names(), options.stored) if options.fixed else {}
 
 
 def accesses(program, options):

@@ -27,12 +27,12 @@ contract Vault {
 ```
 
 ```text build
-constructor  at most 29,461 gas
+constructor  at most 23,055 gas
 …
-deposit(uint256)  at most 66,542 gas
+deposit(uint256)  at most 44,464 gas
 ```
 
-Without the invariant and the two `require` the vault does the same for every real amount. But its code is almost six times as long:
+Without the invariant and the two `require` the vault does the same for every real amount. But its code is more than seven times as long:
 
 <!-- hence verified
 contract Vault {
@@ -198,7 +198,7 @@ contract Door {
 ```
 
 ```text build
-constructor  at most 66,920 gas
+constructor  at most 34,752 gas
 ```
 
 With the texts `"nobody wants to enter"`, `"the door is closed for today"` and `"there is no room left"` it is more:
@@ -221,7 +221,7 @@ contract Door {
 }
 -->
 ```text build
-constructor  at most 90,132 gas
+constructor  at most 58,576 gas
 ```
 
 In a small contract with four reasons, each text of 16 characters added about 9,300 gas to the constructor, each one of 32 about 12,000, each one of 64 about 19,000, and each named error about 2,900. So keep a text short, if you want one.
@@ -270,9 +270,8 @@ These choices cost nothing or next to nothing, so make them for the reader:
 | --- | --- |
 | Order the fields so that small ones share a slot | The order has no meaning. **The compiler decides which fields share a slot,** as far as their types and [limits](#limit-the-numbers) leave room for it. In a contract with [upgrades](reference/upgrades.md) each field has a slot of its own |
 | `constant` | A [`const`](reference/expressions.md#constants) stands in the code |
-| `immutable` | **A field that only the constructor sets is read from the storage in this version,** up to 2,100 gas in each call |
+| `immutable` | **A field that only the constructor sets stands in the code,** and there is no keyword for it. In a contract with [upgrades](reference/upgrades.md) it stays in the storage |
 | `unchecked` | A check is left out where a proof shows that it can never fail |
-<!-- not accepted yet: constants in the code (perf-const). Then the row about `immutable` changes. -->
 
 ## Measure it
 

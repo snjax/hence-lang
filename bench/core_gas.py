@@ -288,6 +288,8 @@ def searched(rpc, init, abi, seed=1, size=40):
     with isolated(rpc):
         for _ in range(300):
             args = arguments(born, people, chance)
+            if args is None:
+                return None
             receipt = rpc.send({"from": people[0], "data": "0x" + (init + args).hex(), "gas": hex(MOST)})
             if receipt["status"] == "0x1":
                 break
@@ -328,6 +330,7 @@ if hasattr(core, "tactics"): core.tactics("compiled")
 source = Path(sys.argv[1]); out = Path(sys.argv[2])
 version = json.loads(core.specification(source.resolve(), "--version"))
 given = {"packing": False, **json.loads(sys.argv[3])}
+if "stored" in given: given["stored"] = tuple(tuple(x.split(".")) for x in given["stored"].split("+"))
 known = {f.name for f in dataclasses.fields(codegen.Options)}
 early = {k: v for k, v in given.items() if k not in known}      # what the lowering of the specification takes
 above = {k: v for k, v in early.items() if k in inspect.signature(upgrade.lower).parameters}
@@ -347,7 +350,8 @@ class Failed(Exception):
 
 def compiled(tree, source):
     """The package of SOURCE that the compiler in TREE makes, without a proof, from the store if nothing has changed.
-    Options of the compiler or of the lowering may follow the folder, as in `../other,packing=true,wide_roots=true`."""
+    Options of the compiler or of the lowering may follow the folder, as in `../other,packing=true,wide_roots=true`. With
+    `stored="shares.shares+token.token"` these fields, each with its table, do not stand in the code."""
     tree, *options = str(tree).split(",")
     tree, options = Path(tree).resolve(), json.dumps({k: json.loads(v) for k, v in (x.split("=", 1) for x in options)}, sort_keys=True)
     path = Path(source) if Path(source).is_absolute() else tree / source

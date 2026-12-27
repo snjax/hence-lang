@@ -1,4 +1,6 @@
 import Hence.Core.Tactic.Model
+import Hence.Core.Tactic.Report
+import Hence.Core.Tactic.Undecided
 
 /-!
 Linear conditions decided by Z3 or cvc5, and small ones with products of unknowns.
@@ -153,7 +155,8 @@ private structure Session where
   absent : Bool := false
   /-- How many questions have been put. Each one gets the next number. -/
   asked : Nat := 0
-  known : Ordered.Map String Answer := {}
+  /-- The answers, and whether the question was hard. -/
+  known : Ordered.Map String (Answer × Bool) := {}
   /-- Statements that the solver has proved in this run, by the name of their axiom. -/
   proved : NameMap Expr := {}
   deriving Inhabited
@@ -181,15 +184,21 @@ private def put (server : Server) (text : String) : IO (Option Answer) := do
   if said == s!"{n} unknown\n" then return some .unknown
   return none
 
+/-- The line behind an answer: `easy`, or `hard` if the question went to both solvers. Only the count of hard questions
+reads it, and whatever else stands there counts as hard. -/
+private def effort (server : Server) : IO String := server.stdout.getLine
+
 private def start : IO (Option Server) := do
   let cmd ← python
   let s ← IO.Process.spawn {cmd, args := #["scripts/solver_server.py"], stdin := .piped, stdout := .piped, stderr := .null}
-  return if (← put s "(assert true)") == some .refuted then some s else none
+  unless (← put s "(assert true)") == some .refuted do return none
+  discard <| effort s
+  return some s
 
-private def send (text : String) : BaseIO Answer := do
+private def send (text : String) : BaseIO (Answer × Bool) := do
   let s ← session.get
   if let some a := s.known[text]? then return a
-  if s.absent then return .unknown
+  if s.absent then return (.unknown,false)
   let free ← session.modifyGet fun s => match s.idle with
     | x :: rest => (some x,{s with idle := rest})
     | [] => (none,s)
@@ -198,22 +207,28 @@ private def send (text : String) : BaseIO Answer := do
       | none => do match ← start.toBaseIO with
         | .ok x => return x
         | .error _ => return none : BaseIO (Option Server))
-    | session.modify ({· with absent := true}); return .unknown
-  match ← (put server text).toBaseIO with
-  | .ok (some a) =>
-    session.modify fun s => {s with idle := server :: s.idle, known := s.known.insert text a}
-    return a
+    | session.modify ({· with absent := true}); return (.unknown,false)
+  let asked : IO (Option (Answer × String)) := do
+    let some a ← put server text | return none
+    return some (a,← effort server)
+  match ← asked.toBaseIO with
+  | .ok (some (a,line)) =>
+    let hard := line != "easy\n"
+    -- without its second line the solver has ended after the answer, which counts, and gets no further question
+    session.modify fun s => {s with
+      idle := if hard && line != "hard\n" then s.idle else server :: s.idle, known := s.known.insert text (a,hard)}
+    return (a,hard)
   -- This solver has ended, or it has answered something else: it goes, and the next question starts another. The same
   -- question would end that one too, so its answer is kept as unknown. If the clock ended the solver, that can depend on
   -- the load of the machine. It can cost a proof but never make one, since only unsat counts.
   | _ =>
-    session.modify fun s => {s with known := s.known.insert text .unknown}
-    return .unknown
+    session.modify fun s => {s with known := s.known.insert text (.unknown,true)}
+    return (.unknown,true)
 
 /-- Fails unless a solver answers. Without one the goals that need it stay open, and whoever only counts the open
 paths does not learn why. The program is looked for from the directory in which Lean was started. -/
 def required : CoreM Unit := do
-  if (← send "(assert true)") == .refuted then return
+  if (← send "(assert true)").1 == .refuted then return
   throwError "the engine needs Z3 and cvc5, but `{← python} scripts/solver_server.py` does not answer in \
     {← IO.currentDir}. Start Lean in the root of the repository. HENCE_SOLVER_PYTHON names the Python that has the \
     solvers (requirements-solvers.txt)."
@@ -234,6 +249,15 @@ def restore (proof : Expr) : CoreM Unit := do
     if (← getEnv).contains c then continue
     if let some type := (← session.get).proved.find? c then declare_ c type
 
+/-- Counts a hard question. Heartbeats do not show the time of the solvers, so a path that asks one such question after
+another would hardly ever come to its budget. At the limit the path ends: no attempt catches an interruption. Whether
+there was an answer does not matter, since that can depend on the machine. A question counts once for each path that asks
+it, whichever path was the first. -/
+private def charge (text : String) : MetaM Unit := Verify.aside do
+  let some store := (← Undecided.known).found | return
+  store.modify fun s => {s with hard := s.hard.insert (hash text)}
+  if ← Undecided.tired then throwInterruptException
+
 /-- Asks about a closed statement. A proof is an axiom with this statement. With `products` the statement
 may multiply unknowns, which the solver only decides for few of them. -/
 def decide (statement : Expr) (products := false) : MetaM (Answer × Option Expr) := do
@@ -241,7 +265,9 @@ def decide (statement : Expr) (products := false) : MetaM (Answer × Option Expr
     return (.unknown,none)
   let some (text,whole) ← ((query statement).run products).run | return (.unknown,none)
   let text := if products then "products " ++ text else text
-  match ← send text with
+  let (said,hard) ← send text
+  if hard then charge text
+  match said with
   | .proved =>
     -- inside a theorem Lean accepts only names under its own
     let name := (← getEnv).asyncPrefix?.getD `Hence.Core ++ `_z3 ++ .mkSimple s!"q{hash text}_{hash statement}"
@@ -257,7 +283,7 @@ small part of its work: an answer that takes long costs more than the attempt th
 def answer (statement : Expr) : MetaM Answer := do
   if statement.hasFVar || statement.hasMVar || statement.hasLooseBVars || statement.hasLevelParam then return .unknown
   let some (text,whole) ← ((query statement).run false).run | return .unknown
-  match ← send s!"quick {text}" with
+  match (← send s!"quick {text}").1 with
   | .refuted => return if whole then .refuted else .unknown
   | a => return a
 

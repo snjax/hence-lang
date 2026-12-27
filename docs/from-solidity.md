@@ -98,7 +98,7 @@ What is different:
 | `mapping(address => mapping(address => uint256)) allowance` | `relation allowance(address, address): uint256`, used as `allowance(a, b)` |
 | `mapping(uint256 => Order) orders`, with a `struct Order` | `entity Order(id: UInt) { … }`, used as `Order(7).price` |
 | `enum`, `event`, `error`, `constant` | `enum`, `event`, `error`, `const` |
-| `immutable` | A `state` field that only the constructor sets. Reading it costs as much as any other field. If you know the value before the build, take a `const` |
+| `immutable` | A `state` field that only the constructor sets. The compiler puts it into the code by itself. If you know the value before the build, take a `const` |
 | `msg.sender`, `msg.value`, `block.timestamp`, `address(this)` | `caller`, `paid`, `now`, `self` |
 | `address(0)` | `zero` |
 | `1 ether`, `1 gwei`, `7 days` | `10^18`, `10^9`, `7 * 86400`. A `const` can give them names |
