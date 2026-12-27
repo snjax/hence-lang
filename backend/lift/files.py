@@ -78,19 +78,32 @@ def reason(pieces):
     return "unknown"
 
 
-def idle(w, known, answers=False):
-    """The most gas of an input that selects no method, also if the code ANSWERS such calls. A dispatcher compares the selector with numbers or takes a place in a
-    table from it, so neighbours of the known ones and many small numbers reach every way through it. None if one goes on into a loop or gets lost."""
+def idle(w, known, receive=None):
+    """Estimate the gas for calls outside the ABI. Probe selector neighbours, table indices and short calldata.
+    Only suggest receive any() when all of them have the same effects as the empty call. The checker must
+    still prove the dispatch and gas bound on arbitrary calldata.
+    """
     probes = {0, 2**32-1, *range(256)} | {(s+d) % 2**32 for s in known for d in (-1, 1)}
-    prices = []
+    out = {"idle": None} if receive is None else {"idle": price(receive), "others": None}
+    matches = receive is not None
     try:
-        for how in [{"data": False}, *({"selector": s} for s in sorted(probes-known)), *({"selector": s << 8, "brief": True} for s in range(256))]:
-            prices.append(price(tree := w.run(**how)))
-            if prices[-1] is None or not (answers or fails(tree)):       # code that answers unknown calls has more to do than to refuse them
+        gas = out["idle"] if matches else price(w.run(data=False))
+        if gas is None:
+            return out
+        for how in [*({"selector": s} for s in sorted(probes-known)), *({"selector": s << 8, "brief": True} for s in range(256))]:
+            tree = w.run(**how)
+            if (cost := price(tree)) is None:
+                return out
+            gas = max(gas, cost)
+            if receive is None and not fails(tree):
                 break
+            matches = matches and walk.same(receive, tree)
     except walk.Lost:
-        return None
-    return None if None in prices else max(prices)
+        return out
+    out["idle" if receive is None else "others"] = gas
+    if matches:
+        out["any"] = True
+    return out
 
 
 def paid(tree):
@@ -203,9 +216,7 @@ def lift(runtime, build, walker=walk.Walk, first=None):
                 x.setdefault("writes" if kind == "store" else "reads", set()).add(pc)
     # A lock in the transient storage. The bytes behind the code can look like its instructions, so only what runs counts.
     brief = sorted({slot for t in trees.values() for (kind, _, slot, _) in families.accesses(t) if kind[0] == "t" and isinstance(slot, int)})
-    out = {"format": FORMAT, "transient": brief, "runtime": about(runtime), "methods": methods, "idle": idle(w, set(known.values())),
-           # Code that answers empty calldata often answers every selector that it does not know, `receive any()`.
-           **({"others": idle(w, set(known.values()), True)} if "receive()" in trees else {}),
+    out = {"format": FORMAT, "transient": brief, "runtime": about(runtime), "methods": methods, **idle(w, set(known.values()), trees.get("receive()")),
            "unreached": [] if problems else sorted(w.dests-w.reached),
            "tables": [{**{k: t[k] for k in ("name", "type", "root", "offset", "shift", "bits")}, "steps": [step(x) for x in t["steps"]],
                        "keys": list(t["keys"]), "reads": sorted(t.get("reads", ())), "writes": sorted(t.get("writes", ())), "shown": [list(x) for x in t.get("shown", ())]} for t in tables],

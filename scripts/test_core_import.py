@@ -2,6 +2,7 @@
 """The drafts of the compiled contracts against their bytes, by `hence import`, and wrong drafts that it has to notice.
 
     test_core_import.py [PATTERN]       three builds of each contract, about a minute
+    test_core_import.py --weth          prove WETH9 directly from cached bytes and ABI, after compiled_projects.py fetch WETH9
     test_core_import.py --all           every build, --jobs 14 for a large machine
     test_core_import.py --all --write   stores the list again
     test_core_import.py --prove ...     lets the checker prove each complete draft, a quarter to one minute for each build
@@ -13,17 +14,21 @@ draft that it gives. tests/compiled/proved.json names the builds whose draft is 
 import argparse
 import collections
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"scripts")]
 from backend.core import chain  # noqa: E402
 import core_compare  # noqa: E402
+import core_prove  # noqa: E402
+import compiled_projects  # noqa: E402
 FOLDER, FORMS = ROOT/"tests/compiled", ROOT/"tests/forms"
 STORED, PROVED = FOLDER/"compared.json", FOLDER/"proved.json"
 OUTSIDE = (("Token/solc-0.8.36-legacy-off", 1000), ("Vault/solc-0.8.13-ir-200", 0xC0C0), ("Vault/vyper-0.4.3-venom-gas", 0xC0C0))
@@ -126,6 +131,70 @@ def once():
     return bad
 
 
+def deposits():
+    """Only one address ledger credited with paid qualifies. Ether arriving separately is allowed."""
+    bad = []
+    text = """contract Bank {
+  relation credit(address): uint256
+  constructor() {}
+  receive() {
+    credit(caller) += paid
+  }
+}"""
+    rule = "invariant sum(credit) <= self.balance"
+    spec, said, *_ = core_compare.described("Bank", text)
+    if said:
+        return [f"Bank: {said}"]
+    states = [({("credit", (1,)): n, ("credit", (2,)): 1}, n+2) for n in range(1, 5)]
+    for name, draft, samples, want in [
+        ("extra ether", spec, states, [rule]),
+        ("outstanding debt", spec, [*states, (states[-1][0], 4)], []),
+        ("one state", spec, states[:1], []),
+        ("unrelated table", spec | {"receive": None}, states, []),
+        ("already specified", spec | {"owes": {"text": rule}}, states, []),
+    ]:
+        c = SimpleNamespace(spec=draft, states=samples)
+        got = [x["line"] for x in core_compare.invariants(c, "Bank", text)]
+        if got != want:
+            bad.append(f"{name}: proposed {got}, expected {want}")
+    who = next(iter(core_compare.PEOPLE))
+    call = core_compare.Call({}, [], who, 0, 0)
+    seen = SimpleNamespace(calls=[SimpleNamespace(to=who, data=b"")])
+    if core_prove.partner(SimpleNamespace(spec=spec), call, seen)[1] is not None:
+        bad.append("a payment to an ordinary account assigned code to that account")
+    print("ether coverage and withdrawal:", bad or "ok")
+    return bad
+
+
+def weth():
+    """No source, compiler metadata, storage layout or handwritten specification is available to this run."""
+    folder = compiled_projects.PLACE/"WETH9"
+    if not (folder/"build.json").exists():
+        sys.exit("Run python3 scripts/compiled_projects.py fetch WETH9 first.")
+    row = json.loads(compiled_projects.LIST.read_text())["contracts"]["WETH9"]
+    build = json.loads((folder/"build.json").read_text())
+    with TemporaryDirectory(prefix="hence-weth-") as tmp:
+        raw, work = Path(tmp)/"input", Path(tmp)/"work"
+        raw.mkdir()
+        (raw/"abi.json").write_text(json.dumps(build["abi"]))
+        codes = {file: (folder/file).read_text().strip().removeprefix("0x") for file in ("runtime.hex", "creation.hex")}
+        if hashlib.sha256(bytes.fromhex(codes["runtime.hex"])).hexdigest() != row["runtimeSha256"]:
+            sys.exit("The cached runtime differs from tests/compiled/projects.json")
+        for file, code in codes.items():
+            (raw/file).write_text(code)
+        report = compare(raw, work, "--name", "WETH9", "--prove")
+        proof = report.get("proof", {})
+        if proof.get("status") != "verified" or proof.get("uncalled") or proof.get("open") or report["differences"]:
+            sys.exit(json.dumps(report, indent=1))
+        text = (work/"WETH9.hence").read_text()
+        if "receive any()" not in text or "invariant sum(balanceOf) <= self.balance" not in proof.get("added", []):
+            sys.exit("Missing fallback or ether coverage in the verified draft")
+        for file, code in codes.items():
+            if bytes.fromhex((work/"package"/file).read_text().strip().removeprefix("0x")) != bytes.fromhex(code):
+                sys.exit(f"Package changed {file}")
+        print(f"WETH9 verified with all examples, {report['calls']} calls and unchanged bytes")
+
+
 def leftover():
     """The words behind a text of Vyper that has become shorter belong to its field. The one behind the longest text does not."""
     place = {"field": "text", "root": 5, "steps": [], "offset": 0, "shift": 0, "bits": 256}
@@ -164,10 +233,13 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="", metavar="PATTERN")
     p.add_argument("--all", action="store_true")
+    p.add_argument("--weth", action="store_true")
     p.add_argument("--write", action="store_true")
     p.add_argument("--prove", action="store_true")
     p.add_argument("--jobs", type=int, default=1)
     a = p.parse_args()
+    if a.weth:
+        return weth()
     folders = [f.parent for f in sorted([*FOLDER.glob("*/*/build.json"), *FORMS.glob("*/*/build.json")])
                if re.search(a.filter, str(f.parent)) and (a.all or f.parent.name in SOME or FORMS in f.parents)]
     if not folders:
@@ -195,7 +267,7 @@ def main():
                 STORED.write_text("{\n"+",\n".join(f" {json.dumps(n)}: {json.dumps(x)}" for n, x in rows.items())+"\n}\n")
         bad = [m for ms in pool.map(wrong, [f for f in folders if not a.all and re.search("(Counter|Token)/solc-0.8.36-legacy-off" if a.filter else "Counter/solc-0.8.36-legacy-off", str(f))]) for m in ms]
     if not a.filter:
-        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+once()+leftover()+mistaken()
+        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+once()+deposits()+leftover()+mistaken()
     for contract, rows in sorted(((c, [x for n, x in found.items() if n.startswith(c+"/")]) for c in {n.partition("/")[0] for n in found})):
         why = collections.Counter(w for x in rows for w in x)
         print(f"{contract}: {sum(not x for x in rows)} of {len(rows)} drafts agree with the bytes", *(f"  {n} {w}" for w, n in why.most_common()), sep="\n")

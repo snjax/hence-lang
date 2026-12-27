@@ -39,6 +39,37 @@ If the constructor refuses every guess, name its arguments, as in `--args '["ali
 
 **One contract, not every contract with this code:** with `--this-creation` the arguments of the constructor become a part of its code. What they fix is a constant in the draft, for example `invariant name == "ApeCoin"`. The certificate then covers this one creation, not a creation with other arguments. The arguments come from the end of `creation.hex` or from `--args`.
 
+## Importing Wrapped Ether
+
+The original WETH9 contract accepts ether even when a call has an unknown selector. Its `deposit()` and fallback both credit the sender. You can recover these rules using just the three files above.
+
+```sh unrun
+hence import ./weth-input ./work --name WETH9 --prove
+hence verify ./work/WETH9.hence ./work/package
+```
+
+Look for these lines in the generated contract. The intervening declarations and methods are omitted.
+
+<!-- around: contract Wrapped {
+HERE
+} -->
+```hence part
+  relation balanceOf(address): uint256
+  invariant sum(balanceOf) <= self.balance
+  event Deposit(address, uint256)
+
+  receive any() {
+    emit Deposit(caller, paid)
+    balanceOf(caller) += paid
+  }
+```
+
+The importer compares the effects of empty calldata, short inputs and a sample of unknown selectors. If they agree, it proposes [`receive any()`](reference/methods.md#plain-ether). A plain `receive()` only accepts empty calldata. Verification checks the dispatch for arbitrary inputs, including selectors outside the sample.
+
+When exactly one address ledger receives credits of `paid`, the importer compares its sum with the ether held after deployment and after changes. Extra ether can arrive without a deposit, so the proposed invariant allows a surplus. This bound helps prove that a credit cannot wrap around even in bytecode compiled before Solidity 0.8.
+
+Use `--prove` on the first import to let Hence add a proved invariant to the draft. The report lists it under `proof.added`. On later runs the file stays yours. If a proposed invariant closes an open proof, `proof.with` lists the line to add before verifying again.
+
 ## The loop
 
 1. Read `differences`. Each one has a call, the state before it, and what the draft and the bytes do. **The bytes are right.** Change the draft until none is left.

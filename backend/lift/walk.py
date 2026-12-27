@@ -149,6 +149,27 @@ def nodes(b):
             todo += [x for x in reversed(b.end) if isinstance(x, Block)]
 
 
+def same(a, b):
+    """Whether the code does the same from A on as from B on, apart from the memory and the gas that it uses."""
+    def next_(x):
+        steps = [y[:1]+y[2:] for y in x.steps if y != ("meet",)]      # without the pc
+        while x.end[0] == "join":
+            x = x.end[1]
+            steps += [y[:1]+y[2:] for y in x.steps if y != ("meet",)]
+        return steps, x.end
+    todo, seen = [(a, b)], set()
+    while todo:
+        a, b = todo.pop()
+        if a is b or (id(a), id(b)) in seen:
+            continue
+        seen.add((id(a), id(b)))
+        (left, e), (right, f) = next_(a), next_(b)
+        if left != right or len(e) != len(f) or any(x != y for x, y in zip(e, f) if not isinstance(x, Block)):
+            return False
+        todo += [(x, y) for x, y in zip(e, f) if isinstance(x, Block)]
+    return True
+
+
 def destinations(code):
     out, pc = set(), 0
     while pc < len(code):
@@ -275,12 +296,14 @@ class Walk:
         """The condition C on this path: a number if it is known. The block B remembers that it was asked."""
         if isinstance(c, int):
             return int(c != 0)
-        if b is not None and (c in s.facts or c[0] == "iszero" and c[1] in s.facts):
-            b.asked.append(("fact", c, s.facts[c]) if c in s.facts else ("fact", c[1], s.facts[c[1]]))
         if c in s.facts:
+            if b is not None:
+                b.asked.append(("fact", c, s.facts[c]))
             return int(s.facts[c])
-        if c[0] == "iszero" and c[1] in s.facts:
-            return int(not s.facts[c[1]])
+        # Vyper's CALLDATASIZE > 3 becomes a negated lower bound. The same length facts apply.
+        if c[0] == "iszero":
+            inner = self.decide(s, c[1], b)
+            return None if inner is None else 1-inner
         if c[0] == "lt" and c[1] == ("calldatasize",) and isinstance(c[2], int):
             if not self.data:
                 return int(0 < c[2])

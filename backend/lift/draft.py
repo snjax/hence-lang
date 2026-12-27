@@ -14,7 +14,7 @@ from .files import fails, paid, reason
 from .loops import EXACT
 from .memory import Memory, word
 from .term import MAX, WORD, mask, op, signed
-from .walk import PLAIN, Block, Lost, nodes, related
+from .walk import PLAIN, Lost, nodes, related, same
 
 ONE = ("callvalue",)
 LOOKS = "extcodesize", "extcodehash"        # whether a contract is there
@@ -39,27 +39,6 @@ def constant(head, words, apart):
 def passes(end):
     """Whether the method fails with the answer of another contract."""
     return end[0] == "revert" and bool(end[1]) and all(isinstance(x, tuple) and x[0] == "reply" for x in end[1])
-
-
-def same(a, b):
-    """Whether the code does the same from A on as from B on, apart from the memory and the gas that it uses."""
-    def next_(x):
-        steps = [y[:1]+y[2:] for y in x.steps if y != ("meet",)]      # without the pc
-        while x.end[0] == "join":
-            x = x.end[1]
-            steps += [y[:1]+y[2:] for y in x.steps if y != ("meet",)]
-        return steps, x.end
-    todo, seen = [(a, b)], set()
-    while todo:
-        a, b = todo.pop()
-        if a is b or (id(a), id(b)) in seen:
-            continue
-        seen.add((id(a), id(b)))
-        (left, e), (right, f) = next_(a), next_(b)
-        if left != right or len(e) != len(f) or any(x != y for x, y in zip(e, f) if not isinstance(x, Block)):
-            return False
-        todo += [(x, y) for x, y in zip(e, f) if isinstance(x, Block)]
-    return True
 
 
 def live_lines(lines):
@@ -912,6 +891,7 @@ def named_by_hash(entries):
 class Draft:
     def __init__(self, build, tables, way, lifted=None):
         self.build, self.tables, self.way = build, tables, way
+        self.any_selector = (lifted or {}).get("any", False)
         self.fixed = {x["key"]: x for x in (lifted or {}).get("fixed", ())}
         self.still = {int(s, 16): int(v, 16) for s, v in (lifted or {}).get("still", ())}
         self.size = (lifted or {}).get("runtime", {}).get("size", 0)
@@ -1083,7 +1063,7 @@ class Draft:
 
     def receive(self, tree):
         self.current, self.outputs = "Receive", []
-        return ["  receive() {", *self.whole(tree, {}), "  }"]
+        return ["  receive any() {" if self.any_selector else "  receive() {", *self.whole(tree, {}), "  }"]
 
     def constructor(self, tree, why=None):
         """The constructor, or its head if nobody could follow it, with the reason WHY."""

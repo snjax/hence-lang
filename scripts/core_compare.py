@@ -659,8 +659,8 @@ class Traced(simulate.Run):
     def entry(self, during, sender, x, static):
         """A call into the contract while it waits."""
         spec, rest = self.c.spec, Traced.requests
-        m = next((m for m in spec["methods"] if x.data and selector(m["signature"]) == int.from_bytes(x.data[:4], "big")), None)
-        name = m["name"] if m else "receive" if not x.data else None
+        m = next((m for m in spec["methods"] if len(x.data) >= 4 and selector(m["signature"]) == int.from_bytes(x.data[:4], "big")), None)
+        name = m["name"] if m else "receive" if not x.data or spec.get("any") else None
         args = m and len(x.data) >= 4+32*len(m["inputs"]) and interp.words(x.data[4:])[:len(m["inputs"])]
         if static and not (m and m["view"]):
             return      # Whatever it wants to change fails there anyway.
@@ -713,15 +713,21 @@ def statements(steps):
             yield from statements(s["no"])
 
 
-def asked(spec):
-    """The methods of other contracts that the draft calls."""
+def effects(spec):
+    """Statements of all entry points, including nested branches."""
     def walk(steps):
         for s in steps:
-            if s["op"] == "call":
-                yield s["method"]
+            yield s
             for k in ("yes", "no", "body"):
                 yield from walk(s.get(k, []))
-    return [x for m in [*spec["methods"], spec["constructor"], *([spec["receive"]] if spec["receive"] else [])] for x in walk(m["body"])]
+    for m in [*spec["methods"], spec["constructor"], spec["receive"]]:
+        if m:
+            yield from walk(m["body"])
+
+
+def asked(spec):
+    """The methods of other contracts that the draft calls."""
+    return [s["method"] for s in effects(spec) if s["op"] == "call"]
 
 
 class Names:
@@ -839,7 +845,7 @@ class Comparison:
         self.far = {}       # for each method the longest way of a call that failed, while none has succeeded
         # The calls that led to the present state, for each method the shortest way to a success, and for each end of a path a call.
         self.origin, self.path, self.ways, self.ends = None, [], {}, {}
-        self.states, self.calls_out, self.entered = [{}], False, defaultdict(set)
+        self.states, self.calls_out, self.entered = [], False, defaultdict(set)
         self.theme, self.tried, self.passed, self.creating = [], set(), defaultdict(set), False
         self.wanted = {n: set(statements(m["body"])) for n, m in self.methods.items()}
 
@@ -1205,8 +1211,8 @@ class Comparison:
                 self.visit(call, seen, start)
         b.node.now = start+call.after
         b.keep(seen)
-        if after != before:
-            self.states.append(after)
+        if after != before or b.balance != here[1]:
+            self.states.append((after, b.balance))
         self.quiet += 1
         if known != (len(self.edges), len(self.tried)):
             self.quiet, self.saved = 0, [*self.saved, here, (b.store.words, b.balance, self.path)][-60:]
@@ -1343,6 +1349,7 @@ def installed(c, a, real=None):
         if seen.ok:
             c.good["constructor"] = args, answers
             c.origin, c.path = (args, answers, b.node.now), []
+            c.states.append((b.store.read(c.kinds)[0], b.balance))
             return
         b.asked |= {(x.to, int.from_bytes(x.data[:4], "big")) for x in seen.calls if x.to in OTHERS}
         if len(seen.trace["j"]) >= far:
@@ -1359,25 +1366,32 @@ def ruled(source, rules):
 
 
 def invariants(c, name, source, wanted=()):
-    """Sums that were equal to a field in every state seen, if the draft does not say so and its reader accepts them. For the
-    tables WANTED a few states are enough, because a proof is open that needs a bound."""
+    """Suggest conservation and ether coverage rules that held in every observed state. WANTED tables
+    need fewer examples because an open proof asks for a bound. Only a proof can establish a rule."""
     kinds = {t["name"]: (t["value"], t["keys"]) for t in c.spec["tables"]}
     number = lambda x: isinstance(x, list) and x[0] == "word" or x in ("uint", "bool")
     known, out = {tuple(map(str, i["rule"][1:])) for i in c.spec["invariants"] if i["rule"][0] == "sum"}, []
+    credits = {s["table"] for s in effects(c.spec) if s["op"] == "write" and s["change"] == ["add", ["ctx", "value"]]
+               and kinds[s["table"]][1] == ["address"]}
+
+    def suggest(rule, why):
+        _, said, *_ = described(name, ruled(source, [rule]))
+        if not said:
+            out.append({"line": rule, "why": why})
+
     for table in (t for t, (v, k) in kinds.items() if k and number(v)):
+        rows = [[v for (n, _), v in s.items() if n == table] for s, _ in c.states]
+        sums = list(map(sum, rows))
+        totals = set(sums)
+        if table not in wanted and (len(totals) < 4 or max(map(len, rows)) < 2):
+            continue
+        why = f"held in all {len(sums)} states seen" + f", with {len(totals)} different totals. An open proof needs a bound for this sum"*(table in wanted)
+        # Ether may also arrive without running the contract. The language admits one coverage rule.
+        if credits == {table} and not c.spec.get("owes") and any(sums) and all(a <= ether for a, (_, ether) in zip(sums, c.states)):
+            suggest(f"invariant sum({table}) <= self.balance", why)
         for total in (t for t, (v, k) in kinds.items() if not k and number(v) and v != "bool"):
-            sums = [(sum(v for (n, _), v in s.items() if n == table), sum(n == table for n, _ in s), s.get((total, ()), 0)) for s in c.states]
-            # Several entries at once, and more than one total, or the equation says little.
-            totals = {b for *_, b in sums}
-            if any(a != b for a, _, b in sums) or table not in wanted and (len(totals) < 4 or max(n for _, n, _ in sums) < 2):
-                continue
-            rule = f"invariant sum({table}) == {total}"
-            if (table, str(["read", total, []])) in known:
-                continue
-            _, said, *_ = described(name, ruled(source, [rule]))
-            if not said:
-                out.append({"line": rule, "why": f"held in all {len(sums)} states seen" +
-                            f", with {len(totals)} different totals. An open proof needs a bound for this sum"*(table in wanted)})
+            if (table, str(["read", total, []])) not in known and all(a == s.get((total, ()), 0) for a, (s, _) in zip(sums, c.states)):
+                suggest(f"invariant sum({table}) == {total}", why)
     return out
 
 

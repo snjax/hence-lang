@@ -139,6 +139,21 @@ def assembled(text):
     return bytes.fromhex("".join("5b" if w[-1] == ":" else f"60{at[w[1:]]:02x}" if w[0] == "@" else w for w in words))
 
 
+def fallback():
+    """Comparing the effects of empty, short and unknown calls also catches changes of storage."""
+    bad = []
+    for code, want in (("36 @long 57 60015f5500 long: 60015f5500", True),
+                       ("60033611 @long 57 60015f5500 long: 60015f5500", True),
+                       ("36 @long 57 60015f5500 long: 60025f5500", False),
+                       ("36 @long 57 00 long: 5f5ffd", False),
+                       ("60043610 @short 57 00 short: 36 @bad 57 00 bad: 60015f5500", False)):
+        w = walk.Walk(assembled(code))
+        gas = files.idle(w, set(), w.run(data=False))
+        if gas.get("any", False) != want or gas["others"] < gas["idle"]:
+            bad.append(f"receive any() for {code}: {gas}, expected {want}")
+    return bad
+
+
 def shared():
     """`x = a != 0 ? b : 7; require(x < 10)`. With 7 the end of the test is known, so the code of that way has no test. The common
     test has to be about x, since b can be anything there."""
@@ -432,7 +447,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), live() + rest() + mixed() + structs() + shared() + behind() + named() + filled() + folded() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), live() + rest() + mixed() + structs() + fallback() + shared() + behind() + named() + filled() + folded() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

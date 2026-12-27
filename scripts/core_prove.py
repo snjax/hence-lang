@@ -35,10 +35,12 @@ def flat(types, args):
 def partner(c, call, seen):
     """The other contracts of a call: each address answers the same, one word for each method."""
     names, words = {selector(m["signature"]): m["signature"] for m in asked(c.spec)}, {}
-    called = [x for x in seen.calls if not 0 < x.to < 0x20]
+    # The replay supplies code only at addresses that Anvil gave a responder. Sending ether to
+    # an ordinary account must leave that account without code, including when it is the caller.
+    called = [x for x in seen.calls if x.to in OTHERS]
     for x in called:
         head = int.from_bytes(x.data[:4], "big")
-        if x.to in OTHERS and x.data:
+        if x.data:
             if head not in names or call.answers.get((x.to, head | HOW), 0):
                 return None
             words.setdefault(head, call.answers.get((x.to, head), 0))
@@ -47,7 +49,7 @@ def partner(c, call, seen):
     first = next(iter(words.values()), 0)
     return call.but(answers={(who, h | i << 32): w for h, w in words.items() for who in OTHERS for i in range(4)}), \
         {"answer": first, "replies": [{"method": names[h], "answer": w} for h, w in words.items() if w != first],
-         "at": sorted({x.to for x in called}), "later": None, "callsBack": None}
+         "at": list(dict.fromkeys(x.to for x in called)), "later": None, "callsBack": None}
 
 
 def strict(c, call):
