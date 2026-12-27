@@ -25,18 +25,20 @@ DEAL = """contract Deals {
   invariant sum(Deal.amount) == held
   event Opened(UInt, UInt)
   external payable open() {
+    emit Opened(count, paid)
     Deal(count).amount = paid
     held += paid
     count += 1
-    emit Opened(count, paid)
   }
   external close(id: UInt) {
-    held -= Deal(id).amount
+    let amount = Deal(id).amount
+    held -= amount
     Deal(id).amount = 0
-    send(caller, Deal(id).amount)
+    send(caller, amount)
   }
 }
 """
+TAKES = "    let amount = Deal(id).amount\n"
 CURVE = (ROOT / "examples/auto/curves/ProductBand.hence").read_text()
 
 
@@ -56,27 +58,28 @@ class Unobserved(unittest.TestCase):
 
     def test_a_total_for_the_proof(self):
         self.assertEqual(self.rows(DEAL), {"held": [5]})
-        for name, old, new in (
-                ("a result", "    send(caller, Deal(id).amount)\n", "    send(caller, Deal(id).amount)\n    return held\n"),
-                ("an event", "emit Opened(count, paid)", "emit Opened(count, held)"),
-                ("a condition", "    held += paid\n", "    require held < 2^128\n    held += paid\n"),
-                ("a payment", "send(caller, Deal(id).amount)", "send(caller, held)"),
-                ("a view", "  external close", "  external view total() = held\n  external close"),
-                ("a branch", "    count += 1\n", "    if held > 5 { count += 1 }\n"),
-                ("a key", "Deal(count).amount = paid", "Deal(held).amount = paid"),
-                ("another field that is seen", "    count += 1\n", "    count = held\n")):
+        read = TAKES, TAKES + "    let all = held\n"
+        for name, *pairs in (
+                ("a result", read, ("    send(caller, amount)\n", "    send(caller, amount)\n    return all\n")),
+                ("an event", ("emit Opened(count, paid)", "emit Opened(count, held)")),
+                ("a condition", ("    held += paid\n", "    require held < 2^128\n    held += paid\n")),
+                ("a payment", read, ("send(caller, amount)", "send(caller, all)")),
+                ("a view", ("  external close", "  external view total() = held\n  external close")),
+                ("a branch", ("    held += paid\n    count += 1\n", "    if held > 5 { count += 1 }\n    held += paid\n")),
+                ("a key", ("Deal(count).amount = paid", "Deal(held).amount = paid")),
+                ("another field that is seen", ("    held += paid\n    count += 1\n", "    count = held\n    held += paid\n"))):
             with self.subTest(seen_in=name):
-                self.assertEqual(self.rows(self.edited(DEAL, (old, new))), {})
+                self.assertEqual(self.rows(self.edited(DEAL, *pairs)), {})
 
     def test_a_chain_of_fields(self):
         """`last` keeps `held`, and nobody asks for either of them."""
-        chain = self.edited(DEAL, ("    count += 1\n", "    count += 1\n    last = held\n"))
+        chain = self.edited(DEAL, ("    held += paid\n", "    last = held\n    held += paid\n"))
         self.assertEqual(self.rows(chain), {"held": [5], "last": []})
         self.assertEqual(self.rows(self.edited(chain, ("  external close", "  external view newest() = last\n  external close"))), {})
 
     def test_a_debit_that_can_fail_is_a_condition(self):
-        self.assertEqual(self.rows(DEAL, {("close(uint256)", 14)}), {})
-        self.assertEqual(self.rows(DEAL, {("close(uint256)", 15), ("open()", 14)}), {"held": [5]})
+        self.assertEqual(self.rows(DEAL, {("close(uint256)", 15)}), {})
+        self.assertEqual(self.rows(DEAL, {("close(uint256)", 16), ("open()", 15)}), {"held": [5]})
 
     def test_an_unknown_reads_what_determines_it(self):
         """`y = ?` is the solution of rules about `k`. The method has just given `k` a new value, so the stored one does not matter."""
@@ -129,10 +132,13 @@ class Unobserved(unittest.TestCase):
         with TemporaryDirectory(prefix="hence-unobserved-") as tmp:
             source = Path(tmp) / "Jar.hence"
             row = dict(contract="Jar", table="total", rules=[dict(line=4)], limit=dict(line=7))
-            for kind, computed, hint in ("uint256", [], [row]), ("UInt", ["total"], []):
-                with self.subTest(type=kind):
-                    source.write_text(self.edited(text, ("total: uint256", f"total: {kind}")))
-                    report = core.build(source, Path(tmp) / kind, core.BLOCK)
+            first = "    Owner(caller).coins += n\n    total += n\n"
+            earlier = [dict(row, limit=dict(line=6))]
+            for name, pair, computed, hint in (("as uint256", ("", ""), [], [row]), ("before another write", (first, "    total += n\n    Owner(caller).coins += n\n"), [], earlier),
+                                               ("as UInt", ("total: uint256", "total: UInt"), ["total"], [])):
+                with self.subTest(name):
+                    source.write_text(self.edited(text, pair) if pair[0] else text)
+                    report = core.build(source, Path(tmp) / name.replace(" ", ""), core.BLOCK)
                     self.assertEqual((report["status"], [c["table"] for c in report["computed"]], report["unobserved"]), ("verified", computed, hint))
 
 

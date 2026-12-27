@@ -76,6 +76,11 @@ class Update:
     kind: str               # set, add, sub, solve
     amount: object = None   # a term, or the choice of an unknown
     cond: object = None
+    line: int = field(default=0, compare=False)
+
+
+def raised(us):
+    return next((u.line for u in reversed(us) if u.kind != "sub"), 0)
 
 
 @dataclass
@@ -626,7 +631,7 @@ class Stock:
                 keys = tuple(self.eval(p, st, k) for k in s["keys"])
                 kind, arg = s["change"]
                 amount = arg if kind == "solve" else self.eval(p, st, arg)
-                st.updates.append(Update(s["table"], keys, kind, amount))
+                st.updates.append(Update(s["table"], keys, kind, amount, line=p.line))
             elif op == "emit":
                 self.emit(p, st, s)
             elif s.get("why") and op in ("call", "send", "create"):
@@ -895,18 +900,19 @@ class Stock:
         for u in us:
             if u.kind == "sub":
                 self.oblige(p, [("need", compare("le", u.amount, cur))])
-        self.range(p, table, new)
+        self.range(p, table, new, us)
         self.store(p, table, keys, new)
         p.versions[table] = self.version()
         if any(u.kind == "add" for u in us):
             st.credited |= {table}
 
-    def range(self, p, table, new):
+    def range(self, p, table, new, us):
+        """The new value of a field fits its type. US are its updates, and the last one that raises it has the line for the author."""
         top = bound_of(self.tables[table]["value"])
         if top is not None:
             self.fit(p, new, top)
         elif p.hi(new) > MAX and table not in self.gone:
-            place = table, p.line
+            place = table, raised(us) or p.line
             if place not in self.large:
                 self.large.append(place)
             self.note(p, GROWS.format(table))
@@ -980,7 +986,7 @@ class Stock:
         shown_ = lambda r: r if isinstance(r, Term) else terms[r]
         st.updates = st.updates[:common] + [
             Update(u.table, tuple(shown_(k) for k in keys), u.kind, u.amount if amount is None else shown_(amount),
-                   None if cond is None else shown_(cond)) for u, keys, amount, cond in rebuilds]
+                   None if cond is None else shown_(cond), u.line) for u, keys, amount, cond in rebuilds]
         st.lock = states[0].lock
         st.base = states[0].base
         st.credited = states[0].credited | states[1].credited
@@ -1301,9 +1307,9 @@ class Stock:
             new = reduce(add, [amount(u) for u in us if u.kind == "add"], new)
             if us:
                 try:
-                    self.range(p, table, p.simplify(new))
+                    self.range(p, table, p.simplify(new), us)
                 except computed.Needed as exc:
-                    raise computed.Needed(exc.table, exc.line, exc.table == table, exc.where) from exc
+                    raise computed.Needed(exc.table, raised(us) or exc.line, exc.table == table, exc.where) from exc
                 p.versions[table] = self.version()
         st.updates = [u for u in st.updates if u.table not in self.gone]
 
@@ -1322,7 +1328,7 @@ class Stock:
                 total = u.amount
             elif u.kind == "add":
                 total = add(total, u.amount)
-        self.range(p, table, total)
+        self.range(p, table, total, us)
         return total
 
     @staticmethod
