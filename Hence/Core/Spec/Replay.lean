@@ -718,25 +718,140 @@ theorem solved_iff {us : List Update} {t : String} {ks : List Nat} :
   · rintro ⟨_,⟨u,⟨hu,a,b⟩,rfl⟩,h⟩; exact ⟨u,⟨hu,h⟩,a,b⟩
   · rintro ⟨u,⟨hu,h⟩,a,b⟩; exact ⟨_,⟨u,⟨hu,a,b⟩,rfl⟩,h⟩
 
-/-- The value of `y`, if `x` is this place and nothing else in the equation `x == y` reads its table. -/
-def Store.other (base : Store) (t : String) (ks : List Nat) (x y : Expr) : Option Nat :=
-  match x with
-  | .read t' es => if t' = t ∧ avoidsAll t es ∧ y.avoids t ∧ evalAll base.state nobody [] es = some ks then y.eval base.state nobody [] else none
-  | _ => none
+/-- The expression as `a * x + b`, where `x` stands at the place `(t,ks)` and everything else as in `base`. -/
+def Expr.line (base : State) (t : String) (ks env : List Nat) : Expr → Option (Nat × Nat)
+  | .lit n => some (0,n)
+  | .var i => (env[i]?).map (0,·)
+  | .ctx a => some (0,nobody.get a)
+  | .read t' keys =>
+    if avoidsAll t keys then (evalAll base nobody env keys).map fun ks' => if t' = t ∧ ks' = ks then (1,0) else (0,base t' ks')
+    else none
+  | .op o x y => match x.line base t ks env, y.line base t ks env with
+    | some (a,b), some (c,d) =>
+      if a = 0 ∧ c = 0 then (o.apply b d).map (0,·) else match o with
+        | .add => some (a+c,b+d)
+        | .mul => if a = 0 then some (b*c,b*d) else if c = 0 then some (a*d,b*d) else none
+        | _ => none
+    | _, _ => none
+  | .ite p x y => match p.line base t ks env with
+    | some (0,b) => if b = 0 then y.line base t ks env else x.line base t ks env
+    | _ => none
 
-theorem Store.other_sound {base : Store} {t : String} {ks : List Nat} {x y : Expr} {n : Nat} (h : base.other t ks x y = some n) {s : State}
-    (others : ∀ t', t' ≠ t → s t' = base.state t') : x.eval s nobody [] = some (s t ks) ∧ y.eval s nobody [] = some n := by
-  unfold Store.other at h
+theorem Expr.line_eval {base s : State} {t : String} {ks : List Nat} (off : ∀ t' ks', (t',ks') ≠ (t,ks) → s t' ks' = base t' ks')
+    (env : List Nat) : ∀ (e : Expr) {a b : Nat}, e.line base t ks env = some (a,b) → e.eval s nobody env = some (a * s t ks + b)
+  | .lit _, _, _, h | .ctx _, _, _, h => by
+    simp only [line,Option.some.injEq,Prod.mk.injEq] at h
+    obtain ⟨rfl,rfl⟩ := h
+    simp [eval]
+  | .var i, _, _, h => by
+    simp only [line,Option.map_eq_some_iff,Prod.mk.injEq] at h
+    obtain ⟨n,e,rfl,rfl⟩ := h
+    simp [eval,e]
+  | .read t' keys, _, _, h => by
+    simp only [line] at h
+    split at h
+    · next free =>
+      obtain ⟨ks',e,found⟩ := Option.map_eq_some_iff.mp h
+      clear h
+      have same := avoidsAll_eval (s := s) (s' := base) (table := t)
+        (fun u ne => funext fun k => off u k fun e => ne (Prod.mk.inj e).1) nobody env keys free
+      simp only [eval,same,e]
+      by_cases here : t' = t ∧ ks' = ks
+      · simp only [here,and_self,ite_true,Prod.mk.injEq] at found
+        simp [here.1,here.2,← found.1,← found.2]
+      · simp only [ite_eq_right here,Prod.mk.injEq] at found
+        simp [← found.1,← found.2,off t' ks' fun e => here (Prod.mk.inj e |> fun p => ⟨p.1,p.2⟩)]
+    · cases h
+  | .op o x y, _, _, h => by
+    simp only [line] at h
+    split at h
+    · next a b c d ex ey =>
+      simp only [eval,line_eval off env x ex,line_eval off env y ey]
+      split at h
+      · next z =>
+        obtain ⟨n,e,h⟩ := Option.map_eq_some_iff.mp h
+        cases h
+        simp [z.1,z.2,e]
+      · split at h
+        · cases h
+          simp only [Op.apply,Option.bind_eq_bind,Option.bind_some,Option.some.injEq]
+          rw [Nat.add_mul]
+          omega
+        · split at h
+          · next z =>
+            cases h
+            simp [Op.apply,z,Nat.mul_add,Nat.mul_assoc]
+          · split at h
+            · next z =>
+              cases h
+              simp [Op.apply,z,Nat.add_mul,Nat.mul_right_comm]
+            · cases h
+        · cases h
+    · cases h
+  | .ite p x y, _, _, h => by
+    simp only [line] at h
+    split at h
+    · next b ep =>
+      simp only [eval,line_eval off env p ep]
+      split at h
+      · next z => simpa [z] using line_eval off env y h
+      · next z => simpa [z] using line_eval off env x h
+    · cases h
+
+/-- The only `x` with `a * x + b = c * x + d`, `some none` if there is none, and `none` if every `x` is one. -/
+def crossing (a b c d : Nat) : Option (Option Nat) :=
+  if a = c then if b = d then none else some none
+  else
+    let x := if c < a then (d-b) / (a-c) else (b-d) / (c-a)
+    some (if a * x + b = c * x + d then some x else none)
+
+theorem crossing_sound {a b c d x : Nat} {o : Option Nat} (h : crossing a b c d = some o) (e : a * x + b = c * x + d) : o = some x := by
+  unfold crossing at h
   split at h
+  · next same =>
+    subst same
+    split at h
+    · cases h
+    · omega
+  · next ne =>
+    have here : (if c < a then (d-b) / (a-c) else (b-d) / (c-a)) = x := by
+      split
+      · next lt =>
+        have : d - b = x * (a-c) := by rw [Nat.mul_sub,Nat.mul_comm x a,Nat.mul_comm x c]; omega
+        rw [this,Nat.mul_div_cancel _ (by omega)]
+      · have : b - d = x * (c-a) := by rw [Nat.mul_sub,Nat.mul_comm x a,Nat.mul_comm x c]; omega
+        rw [this,Nat.mul_div_cancel _ (by omega)]
+    simp only [here,ite_eq_left e] at h
+    exact (Option.some.inj h).symm
+
+/-- The only value of this place that an equation allows, as in `weights == a + b`. A rule for every key is read at the keys of the place. -/
+def Rule.pinned (base : State) (t : String) (ks : List Nat) : Rule → Option (Option Nat)
+  | .holds (.op .eq x y) => both [] x y
+  | .every tys (.op .eq x y) => if keysFit tys ks then both ks x y else none
+  | _ => none
+where
+  both (env : List Nat) (x y : Expr) : Option (Option Nat) := do
+    let (a,b) ← x.line base t ks env
+    let (c,d) ← y.line base t ks env
+    crossing a b c d
+
+theorem Rule.pinned_sound {base s : State} {t : String} {ks : List Nat} (off : ∀ t' ks', (t',ks') ≠ (t,ks) → s t' ks' = base t' ks')
+    {r : Rule} {o : Option Nat} (h : r.pinned base t ks = some o) (holds : r.Holds s) : o = some (s t ks) := by
+  have both {env : List Nat} {x y : Expr} (h : pinned.both base t ks env x y = some o) (e : (Expr.op .eq x y).True s nobody env) :
+      o = some (s t ks) := by
+    simp only [pinned.both,Option.bind_eq_bind,Option.bind_eq_some_iff] at h
+    obtain ⟨⟨a,b⟩,ex,⟨c,d⟩,ey,h⟩ := h
+    refine crossing_sound h ?_
+    simpa [Expr.True,Expr.eval,Expr.line_eval off env x ex,Expr.line_eval off env y ey,Op.apply] using e
+  unfold pinned at h
+  split at h
+  · exact both h holds
   · split at h
-    · next all =>
-      obtain ⟨rfl,keys,free,same⟩ := all
-      refine ⟨?_,by rw [avoids_eval others _ _ _ free]; exact h⟩
-      simp [Expr.eval,avoidsAll_eval others _ _ _ keys,same]
+    · next fit => exact both h (holds ks fit)
     · cases h
   · cases h
 
-/-- The only value of this place that an equation or a `sum` invariant allows, `some none` if it
+/-- The only value of this place that a `sum` invariant or an equation allows, `some none` if it
     allows none. The place holds zero in `base`. -/
 def Store.forced (p : Spec) (base : Store) (t : String) (ks : List Nat) : Option (Option Nat) :=
   p.invariants.findSome? fun i => match i.rule.whole? with
@@ -747,9 +862,7 @@ def Store.forced (p : Spec) (base : Store) (t : String) (ks : List Nat) : Option
         else none
       else if ks = [] ∧ total = .read t [] then some (some (base.total table tys))
       else none
-    | none => match i.rule with
-      | .holds (.op .eq x y) => (base.other t ks x y <|> base.other t ks y x).map some
-      | _ => none
+    | none => i.rule.pinned base.state t ks
 
 theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {o : Option Nat}
     (h : Store.forced p (((t,ks),0) :: l) t ks = some o) {s : State}
@@ -792,21 +905,7 @@ theorem Store.forced_sound {p : Spec} {l : Store} {t : String} {ks : List Nat} {
         congr 1
         exact (base.total_sound table tys).adds.unique (sums.adds.congr fun k _ => (congrFun (others table ne) k).symm)
       · cases e
-  · split at e
-    · next x y rule =>
-      rw [rule] at holds
-      obtain ⟨n,found,rfl⟩ := Option.map_eq_some_iff.mp e
-      have equal : ∀ a b : Nat, x.eval s nobody [] = some a → y.eval s nobody [] = some b → a = b := by
-        intro a b ha hb
-        have holds : (Expr.op .eq x y).eval s nobody [] = some 1 := holds
-        simpa [Expr.eval,ha,hb,Op.apply] using holds
-      simp only [Option.orElse_eq_orElse,Option.orElse_eq_or,Option.or_eq_some_iff] at found
-      rcases found with e | ⟨_,e⟩
-      · obtain ⟨a,b⟩ := Store.other_sound e others
-        rw [equal _ _ a b]
-      · obtain ⟨a,b⟩ := Store.other_sound e others
-        rw [equal _ _ b a]
-    · cases e
+  · exact Rule.pinned_sound off e holds
 
 /-- The state after a commit, `some none` if it fails and `none` if `play` cannot tell. -/
 def Store.commit (p : Spec) (first : Bool) (l : Store) (us : List Update) : Option (Option Store) :=

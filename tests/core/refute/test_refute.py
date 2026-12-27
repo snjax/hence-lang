@@ -272,6 +272,29 @@ def founders():
     good = lambda name, shows: rows[f"of{name}"].get("created") is False if shows is None else shows in rows[f"of{name}"].get("text","")
     return code == 0 and len(rows) == len(FOUNDED) and all(good(name,shows) for name,(_,_,shows) in FOUNDED.items()), out
 
+# Fields that the constructor leaves to the invariants with `?`: the contract, what the creation has to show, and `None` if no number fits.
+SOLVED = {"Parts": ("enum Part { first, second, third }\n  state part: uint256[Part]\n  state all: uint256\n  invariant all == sum k in Part { part[k] }",
+                    "parts: uint256[Part]","part = parts\n    all = ?","creates Parts("),
+          "Entry": ("entity Holder(owner: address) { a: uint256 b: uint256 both: uint256 }\n  invariant each h: Holder, h.a + h.b == h.both","n: uint256","let h = Holder(caller)\n    h.both = n\n    h.a = 3\n    h.b = ?","creates Entry(n = "),
+          "Twice": ("state x, y: uint256\n  invariant 2 * x + 3 == y","","y = 11\n    x = ?","creates Twice()"),
+          "Odd": ("state x, y: uint256\n  invariant 2 * x + 3 == y","","y = 12\n    x = ?",None),
+          "Below": ("state x, y: uint256\n  invariant x + 3 == y","","y = 2\n    x = ?",None)}
+
+def solved():
+    """A `?` in the constructor has the only value that an equation of the invariants allows."""
+    with tempfile.TemporaryDirectory() as root:
+        text = "set_option hence.refute.jobs 1\nset_option hence.refute.seconds 3\n"
+        for name,(fields,given,body,_) in SOLVED.items():
+            (source := Path(root)/f"{name}.hence").write_text(f"contract {name} {{\n  {fields}\n  state calls: UInt\n  constructor({given}) {{\n    {body}\n  }}\n  external go() {{ calls += 1 }}\n}}\n")
+            text += f'hence_import {name} from "{source}"\ntheorem of{name} (h : Life {name}.spec) : h.now.calls = 0 := sorry\n'
+        code, out = lean(text+"hence_refute "+", ".join(f'"of{x}"' for x in SOLVED)+"\n")
+    rows = {r["theorem"]: r for x in out.splitlines() if "hence-searched " in x for r in [json.loads(x.split("hence-searched ",1)[1])]}
+    def good(name, shows):
+        row = rows[f"of{name}"]
+        if shows is None: return f"no call of the constructor of {name} succeeded" in row.get("why","") and "counterexample" not in row
+        return "counterexample" in row and shows in row["text"]
+    return code == 0 and len(rows) == len(SOLVED) and all(good(name,says) for name,(_,_,_,says) in SOLVED.items()), out
+
 def itself():
     """The constructor takes no address but that of the contract. A call to itself with ether then moves nothing, and `poke` counts it all the same."""
     with tempfile.TemporaryDirectory() as folder:
@@ -341,7 +364,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders),("itself",itself),("beside",beside)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders),("solved",solved),("itself",itself),("beside",beside)]
 tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]

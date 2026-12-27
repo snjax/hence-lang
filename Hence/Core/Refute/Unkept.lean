@@ -26,9 +26,9 @@ def unknownIn : Body → List String
   | .branch _ _ x y rest => unknownIn x ++ unknownIn y ++ unknownIn rest
   | .inline _ _ _ _ x rest => unknownIn x ++ unknownIn rest
 
-/-- An equation with a place of one of these tables on one side. -/
+/-- An equation that reads one of these tables, so it can say what the value is, see `Rule.pinned`. -/
 def equates (ts : List String) : Rule → Bool
-  | .holds (.op .eq x y) => [x,y].any fun | .read t _ => ts.contains t | _ => false
+  | .holds (.op .eq x y) | .every _ (.op .eq x y) => ts.any fun t => !x.avoids t || !y.avoids t
   | _ => false
 
 /-- Without the invariants. Sums stay if some value is written as `?`, which has no value without them. An equation stays only if the
