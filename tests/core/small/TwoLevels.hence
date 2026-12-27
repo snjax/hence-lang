@@ -1,0 +1,12 @@
+// VERIFIED
+// One search shared by the floor and ceiling of the same fourth-degree root.
+contract TwoLevels {
+  external view bounds(x: uint104, y: uint104, z: uint104) {
+    require x > 0 && y > 0 && z > 0
+    let q = 27 * x * y * z
+    let s = x + y + z
+    let hi = min ? { hi^4 + 3 * hi * q >= (3 * s + hi) * q }
+    let lo = max ? { lo^4 + 3 * lo * q <= (3 * s + lo) * q }
+    return (lo, hi)
+  }
+}

@@ -98,3 +98,7 @@ example (x : Nat) (f : Nat → Nat) : f (Exec.Num.den [x] 0 (.op .sub (.op .add 
 example (x : Nat) (f : Nat → Nat) : f (Exec.Num.den [x] 0 (.op .sub (.op .sub (.lit 231584178474632390847141970017375815706539969331281128078915168015826259279872) (.lit 1000)) (.arg 0))) = f (231584178474632390847141970017375815706539969331281128078915168015826259278872 - x) := by simp only [Exec.Num.den,Exec.NumOp.eval,-Nat.reduceSub,statedSub,List.getElem?_cons_zero,Option.getD_some]
 example (x : Nat) (f : Nat → Nat) : f (Exec.Num.den [x] 0 (.op .sub (.op .mul (.lit 1000) (.lit 115792089237316195423570985008687907853269984665640564039457584007913129639936)) (.arg 0))) = f (115792089237316195423570985008687907853269984665640564039457584007913129639936000 - x) := by simp only [Exec.Num.den,Exec.NumOp.eval,-Nat.reduceMul,statedMul,List.getElem?_cons_zero,Option.getD_some]
 end
+
+-- A strict bound on the product rules out equality in the non-strict subtraction guard.
+example (x b n : Nat) (test : Halving.Inv (fun t => t ≤ b ∧ t*t < (b-t)*x) 1024 n (n+1)) :
+    IsMin (fun t => b*x ≤ t*t+t*x) (n+1) := by search_arith

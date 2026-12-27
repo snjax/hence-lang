@@ -101,13 +101,27 @@ def vanishes? (z u a : Expr) : MetaM (Option Expr) :=
     let some p ← zeroAt? z a r | return none
     return some (← mkLambdaFVars #[h] p)
 
+/-- A strict comparison against the product already excludes a zero difference.
+The guard on the subtraction can stay non-strict when the search shares its test with a maximum. -/
+theorem strict_product {x y f a b : Nat} (e : y = f*(b-a)) :
+    a ≤ b ∧ x < y ↔ x + f*a < f*b := by
+  rw [← lt_apart e]
+  constructor
+  · rintro ⟨_,h⟩
+    refine ⟨Nat.lt_of_not_ge fun le => ?_,h⟩
+    rw [e,Nat.sub_eq_zero_of_le le,Nat.mul_zero] at h
+    exact Nat.not_lt_zero _ h
+  · exact fun ⟨l,h⟩ => ⟨Nat.le_of_lt l,h⟩
+
 /-- An equivalent of the test `p` without the subtraction, the proof, and what this proof still needs. `at?` is a number
 that passes the test, with the proof. -/
 def apart? (g : MVarId) (z p : Expr) (at? : Option (Expr × Expr)) : MetaM (Option (Expr × Expr × Option MVarId)) := do
   if let .app (.app (.const ``And _) l) r := p then
-    if let (some (a,b),some (u,y)) := (rel? l ``LT.lt,rel? r ``LT.lt) then
-      if let some (f,e) := factor? y (mkNatSub b a) then
-        return some (mkNatLT (mkNatAdd u (mkNatMul f a)) (mkNatMul f b),mkAppN (mkConst ``lt_apart) #[u,y,f,a,b,e],none)
+    if let some (u,y) := rel? r ``LT.lt then
+      for (guard,rule) in [(``LT.lt,``lt_apart),(``LE.le,``strict_product)] do
+        if let some (a,b) := rel? l guard then
+          if let some (f,e) := factor? y (mkNatSub b a) then
+            return some (mkNatLT (mkNatAdd u (mkNatMul f a)) (mkNatMul f b),mkAppN (mkConst rule) #[u,y,f,a,b,e],none)
     if let (some (a,b),some (u,y)) := (rel? l ``LE.le,rel? r ``LE.le) then
       if let some (f,e) := factor? y (mkNatSub b a) then
         if f.containsFVar z.fvarId! then return none

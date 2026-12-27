@@ -673,9 +673,12 @@ def body(gen, p, shape, facts, known, E):
     limit = (1 << e)-1
     start = p.one(built(shape[2], known)) if shape[2] else bound(p, c)
     g = guess(gen, p, c, start, E)
-    # With a common factor that fits a word the two adjacent tests can be proved directly.
-    # Wider products make a missed guess expensive, so test on either side of g there.
-    adjacent = bool(c.divisors) and p.hi(product(1, c.divisors)) < 1 << 256
+    # With a common factor, testing g and g+1 avoids a second large product depending on the first test.
+    adjacent = bool(c.divisors)
+    if adjacent and shape[2] and p.hi(at(c.free, 0)) == 1:
+        # A strict test can miss by one when the starting value is an exact root. Bias only the guess.
+        # Even a wrapping subtraction must pass fits and both exact tests below.
+        g = p.op("sub", g, p.op("and", p.op("eq", g, start), p.one(c.free[0])))
     below = g if adjacent else p.op("sub", g, 1)
     fits, small = p.op("lt", below, limit if adjacent else limit-1), []
     for t, (_, b), n in zip(known, facts, bits):
