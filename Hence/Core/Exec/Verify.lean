@@ -341,14 +341,21 @@ private def together {α : Type} [Inhabited α] (jobs : Array (TermElabM α)) (e
         let some p := done[i]? | break
         p.resolve (← (act ()).toBaseIO) : BaseIO _)
   try
-    if hence.core.first.get (← getOptions) || 0 < hence.core.questions.get (← getOptions) then
-      let mut left := done.toList.zipIdx
-      while !left.isEmpty do
-        let tasks := left.map fun (p,i) => p.result?.map ((i,·))
-        let some (i,r) ← (if h : 0 < tasks.length then some <$> IO.waitAny tasks h else pure none) | break
-        if let some (.ok a) := r then if enough a then take i a
-        left := left.filter (·.2 != i)
+    -- the results that nobody has seen yet, if one of them can end the run
+    let mut left := if hence.core.first.get (← getOptions) || 0 < hence.core.questions.get (← getOptions) then done.toList.zipIdx else []
     for i in [0:jobs.size] do
+      -- The kernel checks a result when it is taken, which can take long. So each one is taken in its turn while other jobs still run,
+      -- and before that comes a look at all that have ended.
+      repeat
+        let mut rest := []
+        for (p,j) in left do
+          if ← IO.hasFinished p.result? then
+            if let some (.ok a) := p.result?.get then if enough a then take j a
+          else rest := (p,j) :: rest
+        left := rest.reverse
+        if left.all (·.2 != i) then break
+        let tasks := left.map (·.1.result?)
+        if h : 0 < tasks.length then discard <| IO.waitAny tasks h
       let some r := done[i]?.bind fun p => p.result?.get | throwError "a path was dropped"
       match r with
       | .ok a => take i a
