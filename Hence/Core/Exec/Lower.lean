@@ -109,10 +109,25 @@ def indicesOf (path : List Fact) : List Storage.Dim → List (W × Nat) → Nat 
         if q < d.count ∧ q < modulus then (indicesOf path ds x (rem - d.start - q * d.stride)).map (.lit q :: ·) else none
     else none
 
+private def addFactor (w : W) (k : Nat) : List (W × Nat) → List (W × Nat)
+  | [] => [(w,k)]
+  | (v,j)::xs => if w = v then (v,k+j)::xs else (v,j)::addFactor w k xs
+
+private def groupedFactors : List (W × Nat) → List (W × Nat)
+  | [] => []
+  | (w,k)::xs => if k = 0 then groupedFactors xs else addFactor w k (groupedFactors xs)
+
+/-- Keep distinct dimensions of a diagonal access such as a[i][i]. Only combine
+    repeated terms if the original layout lookup failed, e.g. i + i for stride 2. -/
+private def matchRow (path : List Fact) (ds : List Storage.Dim) (xs : List (W × Nat)) (rem : Nat) :=
+  match indicesOf path ds xs rem with
+  | some keys => some keys
+  | none => indicesOf path ds (groupedFactors xs) rem
+
 /-- The indices of a row that this distance has. -/
 def rowKeys (path : List Fact) (r : Storage.Row) (k : W) : Option (List W) := do
   let (x,c) ← linear path 8 k
-  if r.start ≤ c ∧ (x.map fun p => p.2 * p.1.top path).sum + c < modulus then indicesOf path r.dims x (c - r.start) else none
+  if r.start ≤ c ∧ (x.map fun p => p.2 * p.1.top path).sum + c < modulus then matchRow path r.dims x (c - r.start) else none
 
 /-- Words that the code hashes, all of them constants. -/
 def W.ofWords : List Nat → W
@@ -503,6 +518,35 @@ theorem indicesOf_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) : ∀ {d
         · cases h
     · cases h
 
+private theorem sumOf_addFactor (w : W) (k : Nat) : ∀ xs,
+    sumOf σ (addFactor w k xs) = k * w.den σ + sumOf σ xs
+  | [] => by simp [addFactor, sumOf]
+  | (v,j)::xs => by
+    have ih := sumOf_addFactor w k xs
+    by_cases h : w = v
+    · subst v
+      simp [addFactor, sumOf, Nat.add_mul, Nat.add_assoc]
+    · simp only [addFactor, if_neg h, sumOf, List.map_cons, List.sum_cons] at *
+      omega
+
+private theorem sumOf_grouped : ∀ xs, sumOf σ (groupedFactors xs) = sumOf σ xs
+  | [] => rfl
+  | (w,k)::xs => by
+    unfold groupedFactors
+    split
+    · next h => rw [sumOf_grouped, h]; simp [sumOf]
+    · rw [sumOf_addFactor, sumOf_grouped]; simp [sumOf]
+
+private theorem matchRow_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ)
+    {ds : List Storage.Dim} {xs : List (W × Nat)} {rem : Nat} {ks : List W}
+    (h : matchRow path ds xs rem = some ks) :
+    Storage.Below (ks.map (W.den σ)) (ds.map (·.count)) ∧ sumOf σ xs + rem = Storage.along ds (ks.map (W.den σ)) := by
+  unfold matchRow at h
+  split at h
+  · next eq => cases h; exact indicesOf_den wf holds eq
+  · rw [← sumOf_grouped (σ := σ) xs]
+    exact indicesOf_den wf holds h
+
 theorem rowKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {r : Storage.Row} {k : W} {ks : List W}
     (h : rowKeys path r k = some ks) : Storage.Below (ks.map (W.den σ)) (r.dims.map (·.count)) ∧ k.den σ = r.far (ks.map (W.den σ)) := by
   unfold rowKeys at h
@@ -511,7 +555,7 @@ theorem rowKeys_den (wf : σ.WF) (holds : ∀ f ∈ path, f.holds σ) {r : Stora
   dsimp only at h
   split at h
   · next ok =>
-    have ⟨below,sum⟩ := indicesOf_den wf holds h
+    have ⟨below,sum⟩ := matchRow_den wf holds h
     have val := linear_den wf holds _ _ e
     have le := sumOf_le wf holds x
     refine ⟨below,?_⟩

@@ -14,6 +14,7 @@ from .stack import Scheduler, Spill
 SELECTOR = "$sel"       # the word a dispatcher leaves under every method
 DISPATCH = b"\x5f\x35\x60\xe0\x1c"
 LIMIT = 24576           # the longest runtime that can be deployed
+START = 2*LIMIT         # the longest creation code with its arguments, by EIP-3860
 
 
 @dataclass
@@ -41,6 +42,7 @@ class Output:
     program: ir.Program
     spills: int = 0
     holes: tuple = ()       # (first byte, bytes, (family, field, keys)) of every hole in the runtime, see fixed.py
+    left: tuple = ()        # "fixed" and "packing", the options that this code does without because the chain would refuse it
 
 
 NARROW = 4              # states that the search for values in memory keeps
@@ -737,8 +739,37 @@ def engraved(program, names, stored=()):
 
 
 def compile(program, options=None, places=None, library=None):
-    """`library` gives the outputs of the contracts that this one creates."""
+    """`library` gives the outputs of the contracts that this one creates.
+
+    A field can take more bytes in the code than its reads from a slot do, and so can fields that share a slot. If the chain
+    would not accept the contract, the first ones go back into the storage, and then each field gets a slot of its own."""
     options = options or Options()
+    room = START - 32*len(founder(program).words())
+    engraves = options.fixed and bool(program.others or fixed.candidates(program))
+    ways = [(), *[("fixed",)]*engraves]
+    if options.packing and places is None and not program.version:
+        ways.append((*ways[-1], "packing"))
+    if engraves and not program.others:
+        # Every value takes its bytes in the code, whatever form that has.
+        if sum(prod(sizes)*fixed.bytes_of(program, *f) for f, sizes in engraved(program, opt.Names(), options.stored).items()) > LIMIT:
+            ways = ways[1:]
+    long, short = None, []
+    for left in ways:
+        try:
+            out = composed(program, replace(options, **dict.fromkeys(left, False)), places, library)
+        except ir.TooLong as exc:
+            short.append(exc)
+            continue
+        out.left = left
+        if len(out.creation) <= room:
+            return out
+        long = long or out
+    if long:
+        return long
+    raise min(short, key=lambda exc: exc.bytes)
+
+
+def composed(program, options, places, library):
     if program.others and places is None:
         from .choose import reduce
         program = reduce(program, options, library)

@@ -1,0 +1,18 @@
+// Shows a number, and what a reader makes of it.
+interface Next { view next(): UInt }
+
+contract Counter {
+  endpoint Reader using Next
+
+  state reader: Reader
+  state number: UInt
+
+  constructor(source: Reader) { reader = source }
+
+  external view value() { return number }
+
+  external view shown() {
+    let n = call reader.next()
+    return n
+  }
+}

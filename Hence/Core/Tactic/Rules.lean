@@ -728,7 +728,7 @@ theorem middle_eq {m n k U V : Nat} (h : Nat.beq (m*n) k = true) :
 
 /-! ### Differences by parts -/
 
-private theorem borrow_le {k a b : Nat} (pos : 0 < k) (le : b ≤ a) : flag (a%k < b%k) ≤ a/k - b/k := by
+private theorem borrow_le {k a b : Nat} (_ : 0 < k) (le : b ≤ a) : flag (a%k < b%k) ≤ a/k - b/k := by
   unfold flag
   split
   · next lt =>

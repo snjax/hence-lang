@@ -101,7 +101,7 @@ where
     let whole := fun (e : Expr) => return e.consumeMData.isFVar && (← getThe Walk).whole.contains e.consumeMData.fvarId!
     match e with
     | .lit _ | .sort _ => return
-    | .const n _ => if let some d := field? known n then add d
+    | .const n _ => if let some d := field? (← getEnv) known n then add d
     | .fvar x =>
       if (← getThe Walk).plain.contains x then var x
       else unless bound.contains x do
@@ -124,10 +124,12 @@ where
       | .const n _ =>
         if part && known.word n then return ← modify fun (s,r,_) => (s,r,true)
         if n == ``Spec.Life.me && args.size == 2 then return ← whose bound args[1]!
+        -- The whole state at the start, in the hands of another word: it stays what it was, so only whose it is can decide something.
+        if n == ``Spec.Life.start && args.size == 3 then return ← whose bound args[2]!
         if n == ``Spec.Together.me && 2 ≤ args.size then
           whose bound args[args.size-2]!
           return ← go bound args.back!
-        match field? known n with
+        match field? (← getEnv) known n with
         | some d =>
           let s := args[0]!.consumeMData
           let start := s.isAppOfArity ``Spec.Life.start 3
@@ -151,9 +153,10 @@ where
     | .fvar _, _ => true
     | _, .const n _ => [``Spec.Together.life,``ite,``dite].contains n || known.made n
     | _, _ => false
-  field? (known : Known) (n : Name) : Option Decides := match n with
+  /-- A field of a state. What takes a whole state apart, as a `match` does, is none: it reads the state that it is given. -/
+  field? (env : Environment) (known : Known) (n : Name) : Option Decides := match n with
     | .str (.str x "State") f =>
-      if f != "mk" && known.made n && known.specs.contains (x ++ `spec) then some (.field (x ++ `spec) n) else none
+      if f != "mk" && !(isAuxRecursor env n || env.isConstructor n || (env.find? n matches some (.recInfo _))) && known.made n && known.specs.contains (x ++ `spec) then some (.field (x ++ `spec) n) else none
     | _ => none
 
 /-- Goes through a statement. Its premises and the members of a conjunction are its parts, and each one can tie a variable to the state. Any other

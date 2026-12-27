@@ -337,7 +337,7 @@ class Computed(unittest.TestCase):
         uses = {
             "view": [("  external view allGiven", "  external view all() = total\n  external view allGiven")],
             "event": [("  constructor(", "  event Put(UInt)\n  constructor("),
-                      ("    owner.coins += amount\n    total += amount\n", "    owner.coins += amount\n    total += amount\n    emit Put(total)\n")],
+                      ("    owner.coins += amount\n    total += amount\n", "    owner.coins += amount\n    emit Put(total)\n    total += amount\n")],
             "call": [("  entity Owner", "  interface Watcher { seen(amount: UInt) }\n  endpoint Guest using Watcher\n  entity Owner"),
                      ("  external put(owner: Owner, amount: UInt) {", "  external show(guest: Guest) { call guest.seen(total) }\n"
                       "  external put(owner: Owner, amount: UInt) {")],
@@ -363,7 +363,7 @@ class Computed(unittest.TestCase):
         with TemporaryDirectory(prefix="hence-computed-") as tmp:
             near = Path(tmp) / "Coffer.hence"
             for old, new in (("    me.coins -= amount\n    total -= amount\n  }\n  external close", "    me.coins -= amount\n  }\n  external close"),
-                             ("    me.coins = 0\n    total -= me.coins\n", "    me.coins = 0\n    total -= me.coins - 1\n"),
+                             ("    total -= me.coins\n", "    total -= me.coins - 1\n"),
                              ("    owner.coins += amount\n    total += amount\n", "    owner.coins += amount\n    total += amount + 1\n")):
                 with self.subTest(new=new):
                     self.assertEqual(text.count(old), 1)

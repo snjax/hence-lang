@@ -163,8 +163,8 @@ theorem round' {l h : Nat} (i : Inv P E lo hi) (wide : hi - lo ≠ 1)
     Inv P E l h ∧ clog (h-l) < clog (hi-lo) := by
   have r := @round P lo hi E (Classical.propDecidable _) i wide
   by_cases c : P (point ((lo+hi)/2))
-  · simp only [c,if_true] at r; rw [el c,eh c]; exact r
-  · simp only [c,if_false] at r; rw [el' c,eh' c]; exact r
+  · simp only [c,ite_true] at r; rw [el c,eh c]; exact r
+  · simp only [c,ite_false] at r; rw [el' c,eh' c]; exact r
 
 theorem Inv.order (i : Inv P E lo hi) : lo < hi := i.1
 theorem Inv.within (i : Inv P E lo hi) : hi ≤ E := i.2.1
@@ -212,8 +212,8 @@ theorem round' {l h : Nat} (i : Inv P H lo hi) (wide : hi - lo ≠ 1)
     Inv P H l h ∧ clog (h-l) < clog (hi-lo) := by
   have r := @round P lo hi H (Classical.propDecidable _) i wide
   by_cases c : P ((lo+hi)/2)
-  · simp only [c,if_true] at r; rw [el c,eh c]; exact r
-  · simp only [c,if_false] at r; rw [el' c,eh' c]; exact r
+  · simp only [c,ite_true] at r; rw [el c,eh c]; exact r
+  · simp only [c,ite_false] at r; rw [el' c,eh' c]; exact r
 
 theorem exit (down : Down P) (i : Inv P H lo hi) (done : hi - lo = 1) :
     IsMax P lo ∧ IsMin (fun x => ¬ P x) hi := by

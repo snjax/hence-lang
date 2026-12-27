@@ -1,0 +1,47 @@
+interface Currency {
+  view balanceOf(who: address): UInt
+  transferFrom(owner: address, recipient: address, n: UInt): bool
+  transfer(recipient: address, n: UInt): bool
+}
+
+contract LockedVault {
+  endpoint Coin using Currency
+  state asset: Coin
+  relation unitsOf(address): UInt
+  state issued: UInt
+  state busy: bool
+
+  constructor(coin: Coin) { asset = coin }
+  invariant issued == sum(unitsOf)
+
+  external deposit(coins: UInt) {
+    require busy == false
+    busy = true
+    let cash = call asset.balanceOf(self)
+    require issued * coins < 2^256
+    let units = if issued == 0 then coins else coins * issued / cash
+    require units > 0
+    require issued + units < 2^256
+    unitsOf(caller) += units
+    issued += units
+    let ok = call asset.transferFrom(caller, self, coins) during (deposit, redeem)
+    require ok
+    busy = false
+    return units
+  }
+
+  external redeem(units: UInt) {
+    require busy == false
+    busy = true
+    require units > 0
+    let cash = call asset.balanceOf(self)
+    require cash * units < 2^256
+    let payout = units * cash / issued
+    issued -= units
+    unitsOf(caller) -= units
+    let ok = call asset.transfer(caller, payout) during (deposit, redeem)
+    require ok
+    busy = false
+    return payout
+  }
+}

@@ -625,11 +625,125 @@ theorem shape_of (l : Store) : ∀ {ts : List Ty} {ks : List Nat}, keysFit ts ks
         | succ i => exact hides.new i (by simpa using hi)
   | [], _ :: _, h | _ :: _, [], h => by cases h
 
-/-- Whether the rule holds in this state. A sum over a part of the records gets no answer yet. -/
+
+namespace Projection
+
+private theorem length_of_shape {ms : List Nat} {ts : List Ty} {σ} (m : σ ∈ shapes ms ts) :
+    σ.length = ts.length := by
+  induction ts generalizing σ with
+  | nil => simp [shapes] at m; simp [m]
+  | cons t ts ih =>
+    obtain ⟨_,_,xs,mem,rfl⟩ := (show ∃ a ∈ none :: (ms.filter t.has).map some, ∃ xs ∈ shapes ms ts, a :: xs = σ
+      by simpa only [shapes,List.mem_flatMap,List.mem_map] using m)
+    simp [ih mem]
+
+private theorem pair {l : Store} {a b : List Nat} {x y : List (Option Nat)}
+    (hx : Hides l x a) (len : x.length = a.length) (hy : Hides l y b) : Hides l (x ++ y) (a ++ b) := by
+  constructor
+  · intro i n atKey
+    by_cases h : i < x.length
+    · rw [List.getElem?_append_left h] at atKey
+      rw [List.getElem?_append_left (len ▸ h : i < a.length)]
+      exact hx.known i n atKey
+    · rw [List.getElem?_append_right (by omega)] at atKey
+      rw [List.getElem?_append_right (by omega), ← len]
+      exact hy.known _ n atKey
+  · intro i fresh
+    by_cases h : i < x.length
+    · rw [List.getElem?_append_left h] at fresh
+      rw [List.getElem?_append_left (len ▸ h : i < a.length)]
+      exact hx.new i fresh
+    · rw [List.getElem?_append_right (by omega)] at fresh
+      rw [List.getElem?_append_right (by omega), ← len]
+      exact hy.new _ fresh
+
+theorem concrete {l : Store} (k : List Nat) : Hides l (k.map some) k := by
+  constructor
+  · intro i n eq
+    simpa using eq
+  · intro i eq
+    simp at eq
+
+/-- Candidate tuples are shared across all groups. Filter by the declared key types
+    and de-duplicate before adding. Unnamed keys must contribute zero. -/
+def support (patterns : List (List (Option Nat))) (ts : List Ty) :=
+  (distinct (patterns.filterMap fun σ => if none ∈ σ then none else some (σ.map (·.getD 0)))).filter (keysFit ts)
+
+def measure (l : Store) (ts : List Ty) (body : Expr) (group : List (Option Nat)) : Option Nat :=
+  let patterns := shapes l.marks ts
+  let read := fun σ => body.blind l nobody (group ++ σ)
+  if patterns.all (fun σ => (read σ).any fun n => n == 0 || !σ.contains none) then
+    some ((support patterns ts).map fun k => (read (k.map some)).getD 0).sum
+  else none
+
+theorem measured {l : Store} {ts : List Ty} {body : Expr} {group : List (Option Nat)} {os : List Nat} {v : Nat}
+    (hg : Hides l group os) (size : group.length = os.length) (ok : measure l ts body group = some v) :
+    ∃ f, (∀ k, keysFit ts k → body.eval l.state nobody (os ++ k) = some (f k)) ∧ Adds ts f v := by
+  unfold measure at ok
+  simp only [List.all_eq_true,Option.any_eq_true,Bool.or_eq_true,beq_iff_eq,Bool.not_eq_true'] at ok
+  split at ok
+  · rename_i checked
+    cases ok
+    let f := fun k : List Nat => (body.blind l nobody (group ++ k.map some)).getD 0
+    have account (k) (fit : keysFit ts k) :
+        body.eval l.state nobody (os ++ k) = some (f k) ∧
+        (f k ≠ 0 → k ∈ support (shapes l.marks ts) ts) := by
+      obtain ⟨σ, mem, hides⟩ := shape_of l fit
+      obtain ⟨n,hn,side⟩ := checked σ mem
+      have eval := blind_eval (pair hg size hides) body n hn
+      by_cases missing : none ∈ σ
+      · have zero : n = 0 := side.resolve_right (by simp [missing])
+        have eq : f k = 0 := by
+          unfold f
+          cases e : body.blind l nobody (group ++ k.map some) with
+          | none => rfl
+          | some w =>
+            have hw := blind_eval (pair hg size (concrete k)) body w e
+            rw [eval,zero] at hw
+            exact (Option.some.inj hw).symm
+        exact ⟨by rw [eval,zero,eq], fun nz => (nz eq).elim⟩
+      have named : σ = k.map some := by
+        have len := (length_of_shape mem).trans (keysFit_length fit).symm
+        apply List.ext_getElem?
+        intro i
+        rw [List.getElem?_map]
+        cases h : σ[i]? with
+        | none =>
+          rw [List.getElem?_eq_none (by rw [← len]; exact List.getElem?_eq_none_iff.mp h)]
+          rfl
+        | some o =>
+          cases o with
+          | none => exact (missing (List.mem_iff_getElem?.mpr ⟨i,h⟩)).elim
+          | some m => rw [hides.known _ _ h]; rfl
+      subst σ
+      refine ⟨by simp [eval,f,hn], fun _ => List.mem_filter.mpr ⟨mem_distinct.mpr ?_,by simpa using fit⟩⟩
+      exact List.mem_filterMap.mpr ⟨_,mem,by simp [List.map_map,Function.comp_def]⟩
+    exact ⟨f, fun k fit => (account k fit).1, Adds.of _ ((nodup_distinct _).filter _)
+       (fun _ h => by simpa using (List.mem_filter.mp h).2) (fun k fit => (account k fit).2)⟩
+  · cases ok
+
+def accepts (l : Store) (outer ts : List Ty) (part total : Expr) : Bool :=
+  (shapes l.marks outer).all fun σ =>
+    (measure l ts part σ).any fun value => total.blind l nobody σ == some value
+
+theorem accepts_sound {l : Store} {outer ts : List Ty} {part total : Expr}
+    (ok : accepts l outer ts part total = true) : (Rule.sum outer ts part total).Holds l.state := by
+  intro os fit
+  obtain ⟨env,mem,hg⟩ := shape_of l fit
+  simp only [accepts,List.all_eq_true,Option.any_eq_true,beq_iff_eq] at ok
+  obtain ⟨value,hv,ht⟩ := ok env mem
+  obtain ⟨f,e,a⟩ := measured hg ((length_of_shape mem).trans (keysFit_length fit).symm) hv
+  exact ⟨f,value,blind_eval hg _ _ ht,e,a⟩
+
+end Projection
+
 def Rule.check (l : Store) : Rule → Bool
   | .holds p => p.True l.state nobody []
   | .every tys p => (shapes l.marks tys).all fun env => p.blind l nobody env == some 1
-  | r@(.sum ..) => r.whole?.any fun (table,tys,total) => total.eval l.state nobody [] == some (l.total table tys)
+  | r@(.sum outer ts part total) =>
+    match r.whole? with
+    | some (t,keys,e) => e.eval l.state nobody [] == some (l.total t keys)
+    | none => Projection.accepts l outer ts part total
   | .grows .. => true
 
 theorem Rule.check_sound {l : Store} : ∀ {r : Rule}, r.check l = true → r.Holds l.state
@@ -639,10 +753,13 @@ theorem Rule.check_sound {l : Store} : ∀ {r : Rule}, r.check l = true → r.Ho
     obtain ⟨env,mem,hides⟩ := shape_of l fit
     simp only [Rule.check,List.all_eq_true,beq_iff_eq] at h
     exact blind_eval hides p 1 (h env mem)
-  | .sum .., h => by
-    obtain ⟨⟨t,tys,total⟩,e,h⟩ := (Option.any_eq_true (p := _) _).mp h
-    rw [Rule.whole?_eq e]
-    exact Rule.whole_holds.mpr ⟨l.total t tys,by simpa using h,l.total_sound t tys⟩
+  | .sum outer ts part total, h => by
+    rw [Rule.check] at h
+    split at h
+    · next t keys e isWhole =>
+      rw [Rule.whole?_eq isWhole]
+      exact Rule.whole_holds.mpr ⟨_,beq_iff_eq.mp h,l.total_sound t keys⟩
+    · exact Projection.accepts_sound h
   | .grows .., _ => trivial
 
 def Rule.kept (l l' : Store) : Rule → Bool

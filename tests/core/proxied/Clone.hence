@@ -13,9 +13,10 @@ contract Counter {
     require by > 0 else "zero"
     require total + by < 2^256 else Panic(17)
     emit Bumped(caller, by)
+    let nextCount = Person(caller).count + by
     total += by
-    Person(caller).count += by
-    return Person(caller).count + by
+    Person(caller).count = nextCount
+    return nextCount
   }
 
   external clear() {

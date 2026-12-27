@@ -36,11 +36,11 @@ def nats : LExpr := mkApp (.const ``List [0]) nat
 /-- A name of a source as a part of a Lean name. -/
 def fieldName (t : String) : Name := .mkSimple ("_".intercalate (t.splitOn "."))
 
-def parses (source : String) (p : Core.Spec) : Bool := match Spec.parse source with
+def parses (name source : String) (p : Core.Spec) : Bool := match Spec.parseNamed name source with
   | .ok q => decide (q = p)
   | .error _ => false
 
-theorem parses_ok {source : String} {p : Core.Spec} (h : parses source p = true) : Spec.parse source = .ok p := by
+theorem parses_ok {name source : String} {p : Core.Spec} (h : parses name source p = true) : Spec.parseNamed name source = .ok p := by
   unfold parses at h
   split at h
   · next e => rw [e,of_decide_eq_true h]
@@ -294,11 +294,11 @@ def prove (name : Name) (type value : LExpr) : MetaM Unit := do
 
 private def strings (n : Name) (xs : List LExpr) : MetaM LExpr := mkListLit (.const n []) xs
 
-/-- The curves of the last contract in a source, as definitions. -/
-def curves (root : Name) (source : String) : MetaM (Array Curve) := do
+/-- The curves of this contract in a source, as definitions. -/
+def curves (root : Name) (contract source : String) : MetaM (Array Curve) := do
   let read : Except String Spec.Resolve.Globals := do
     let all ← Spec.Surface.parse source
-    let some c := all.getLast? | throw ""
+    let some c := all.find? (·.name == contract) | throw ""
     let rows ← Spec.Resolve.inherit all c
     return (← rows.foldlM (fun b (_,d) => Spec.Resolve.declare b d) {g := ← Spec.Resolve.types rows}).g
   let .ok g := read | return #[]
@@ -639,7 +639,7 @@ def importText (name : Ident) (text : String) (spec : Core.Spec) (path : Syntax)
       let value := toExpr spec
       addAndCompile (.defnDecl {name,levelParams := [],type,value,hints := .regular 0,safety := .safe})
       enableRealizationsForConst (root ++ `spec)
-    elabCommand (← `(theorem $(mkIdent `parsed) : Spec.parse $(mkIdent `source) = .ok $(mkIdent `spec) :=
+    elabCommand (← `(theorem $(mkIdent `parsed) : Spec.parseNamed $(quote spec.name) $(mkIdent `source) = .ok $(mkIdent `spec) :=
       parses_ok (by native_decide)))
     let fields := spec.tables.toArray.map fun t => (fieldName t.name,t)
     let ids := fields.map fun (n,_) => mkIdent n
@@ -656,7 +656,7 @@ def importText (name : Ident) (text : String) (spec : Core.Spec) (path : Syntax)
       `(if T = $(quote t.name) then $(mkIdent (`_root_ ++ root ++ `State ++ n)) b $ks* else $rest)
     elabCommand (← `(def $(mkIdent `raw) ($(mkIdent `b) : $state) : Spec.State :=
       let b := $(mkIdent `b); fun T ks => $raws))
-    let x : Shape := {root,spec,fields,curves := ← liftTermElabM (curves root text)}
+    let x : Shape := {root,spec,fields,curves := ← liftTermElabM (curves root spec.name text)}
     let methods := methodNames spec.methods
     liftTermElabM do
       discard <| #[``Spec.tables,``Spec.invariants,``Spec.events].mapM fun f => equation x f
@@ -737,9 +737,17 @@ def importText (name : Ident) (text : String) (spec : Core.Spec) (path : Syntax)
   finally
     elabCommand (← `(end $name))
 
-/-- The path is seen from the file with the command. -/
-elab "hence_import " name:ident " from " path:str : command => do
-  let (text,spec) ← source name path
+/-- `hence_import Pool from "Pool.hence"` takes the contract `Pool` of this file, and no other one. With `hence_import ThreePool as Pool from …`
+the contract `ThreePool` is called `Pool` here. The path is seen from the file with the command. -/
+syntax (name := henceImport) "hence_import " ident (&" as " ident)? " from " str : command
+
+@[command_elab henceImport, inherit_doc henceImport] def elabImport : CommandElab := fun stx => do
+  let (contract,label,path) := (stx[1],stx[2],stx[4])
+  let name : Ident := ⟨if label.getNumArgs == 0 then contract else label[1]⟩
+  let root := (← getCurrNamespace) ++ name.getId
+  if (← getEnv).contains (root ++ `spec) || (← getEnv).contains (root ++ `source) then
+    throwErrorAt name "{name.getId} is already the name of another import. Give this one a name of its own, for example: hence_import {contract.getId} as {name.getId}2 from {path}"
+  let (text,spec) ← source ⟨contract⟩ name ⟨path⟩
   importText name text spec path
 
 end Hence.Core.Theory

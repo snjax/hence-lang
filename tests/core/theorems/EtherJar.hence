@@ -1,0 +1,20 @@
+contract EtherJar {
+  interface Sink { payable accept() }
+  endpoint Receiver using Sink
+
+  state deposits: uint256
+  relation credit(address): uint256
+  invariant deposits == sum(credit)
+
+  external payable fund() {
+    deposits += paid
+    credit(caller) += paid
+  }
+
+  external pay(to: Receiver, n: uint256) {
+    require credit(caller) >= n
+    call to.accept() value n during (fund, pay)
+    credit(caller) -= n
+    deposits -= n
+  }
+}

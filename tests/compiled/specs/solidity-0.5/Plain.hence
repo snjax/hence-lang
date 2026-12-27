@@ -10,9 +10,10 @@ contract Plain {
   external put(x: uint256): uint256 {
     require x > 0 else "zero"
     require total + x < 2^256 else "overflow"
-    total += x
+    let updated = total + x
+    total = updated
     last = x
-    return total + x
+    return updated
   }
 
   external undo() {

@@ -38,6 +38,14 @@ def below (n : Nat) : Rand Nat := return (← bits) % max n 1
 def among {α} (xs : Array α) (d : α) : Rand α := return xs[← below xs.size]?.getD d
 def chance (n : Nat) : Rand Bool := return (← below 100) < n
 
+/-- A change to the token ledger between calls of the specification. -/
+structure Funding where
+  token : Nat
+  sender : Nat
+  recipient : Nat
+  amount : Nat
+  deriving BEq, Repr
+
 /-- One transaction of a trace, with the time before it. -/
 structure Played where
   wait : Nat
@@ -49,13 +57,29 @@ structure Played where
   hollow : Bool := false
   times : Nat := 1
   inside : Array Visit := #[]
+  funding : Option Funding := none
 
 /-- The same balances and states. An entry that is zero says as much as none. -/
 def World.same (v w : World) : Bool :=
   let real {α : Type} (xs : List (α × Nat)) := xs.filter (·.2 != 0)
   real v.purse == real w.purse && (v.hosts.map fun (a,h) => (a,real h.store)) == (w.hosts.map fun (a,h) => (a,real h.store))
 
+private def directPayment (w : World) (m : Move) : Except Stop (World × Played) := do
+  let tx := m.deed w
+  let .method "transfer(address,uint256)" [to,qty] := tx.input
+    | throw (.stuck "expected a direct token transfer")
+  unless tx.target != 0 && tx.value == 0 && m.times == 1 && m.told.isEmpty && m.inside.isEmpty &&
+      tx.caller != 0 && tx.caller != tx.target && (w.host tx.caller).isNone && (w.host to).isSome do
+    throw (.stuck "invalid direct transfer")
+  unless 0 < qty && qty < 2^256 && w.purse.held tx.target to + qty < 2^256 do
+    throw (.fail "amount outside the token range")
+  let some updated := w.purse.move tx.target tx.caller to qty | throw (.fail "insufficient tokens")
+  let payment : Funding := ⟨tx.target,tx.caller,to,qty⟩
+  let after := {w with purse := updated, time := w.time + m.wait, got := w.got.put tx.target to qty}
+  return (after, {deed := tx, wait := m.wait, records := #[], values := [1], funding := some payment})
+
 def Move.play (w : World) (m : Move) : Except Stop (World × Played) := do
+  if (w.host m.target).isNone then return ← directPayment w m
   let w := {w with time := w.time + m.wait, told := (m.told.map (·.read w)).toList, inside := m.inside.toList}
   let d := m.deed w
   let mut (vs,g) ← w.act d
@@ -65,7 +89,7 @@ def Move.play (w : World) (m : Move) : Except Stop (World × Played) := do
   let got := g.world.purse.foldl (init := w.got) fun got ((a,b),n) =>
     let before := w.purse.held a b
     if before < n then got.put a b (n - before) else got
-  return ({g.world with told := [], inside := [], got := got},⟨m.wait,d,vs,g.records,m.told.map (·.read w),w.same g.world,m.times,m.inside⟩)
+  return ({g.world with told := [], inside := [], got := got},⟨m.wait,d,vs,g.records,m.told.map (·.read w),w.same g.world,m.times,m.inside,none⟩)
 
 /- ## What can be tried -/
 
@@ -117,6 +141,17 @@ def Course.story (x : Course) : Story :=
     | _, _ => (es,ins)).1.reverse
   {x.birth.asStory with entries}
 
+/-- Positions count completed outer transactions. A child call never advances the clock.
+    Compute this only for the final replay, outside the scoring loop. -/
+def Course.payments (x : Course) : List (Nat × Funding) := Id.run do
+  let mut pos := 0
+  let mut result := #[]
+  for tx in x.played do
+    match tx.funding with
+    | some payment => result := result.push (pos,payment)
+    | none => pos := pos + tx.times
+  return result.toList
+
 /-- The same for several contracts. A call of one of them to another ends before its own, so it stands directly in front of it. -/
 def Course.saga (x : Course) : Saga :=
   let size := x.family.length
@@ -141,8 +176,14 @@ structure Arena where
   /-- Other addresses that can be an argument. -/
   others : Array Nat := #[]
   longest : Nat := 10
+  /-- How many calls more where others do what one of them did, and need tokens for it: they are given and approved first. -/
+  spare : Nat := 6
   /-- The fields that the statement speaks about, and the empty name for what people have. Without any, everything counts. -/
   watched : List String := []
+  /-- The statement speaks about the calls themselves, so a view can break it although it changes nothing. -/
+  looks : Bool := false
+  /-- The methods at which a proof has stopped. A history that breaks the statement probably ends in one of them. -/
+  ends : List String := []
 
 /-- Whether something has changed that the statement speaks about. -/
 def Arena.touched (a : Arena) (old new : World) : Bool :=
@@ -157,9 +198,13 @@ def opened : Body → List String
   | .branch _ _ x y rest => opened x ++ opened y ++ opened rest
   | .inline _ _ _ _ x rest => opened x ++ opened rest
 
+def _root_.Hence.Core.Spec.Method.way (t : Nat) (m : Method) : Way := ⟨t,some m.canonical,(flat m.inputs).toArray,m.payable,(opened m.body).eraseDups⟩
+
+/-- What can change something. -/
 def World.ways (w : World) : Array Way := (w.hosts.flatMap fun (t,h) =>
-  (h.spec.methods.filter (!·.view)).map (fun m => ⟨t,some m.canonical,(flat m.inputs).toArray,m.payable,(opened m.body).eraseDups⟩)
-    ++ (h.spec.receive.map fun _ => ⟨t,none,#[],true,[]⟩).toList).toArray
+  (h.spec.methods.filter (!·.view)).map (·.way t) ++ (h.spec.receive.map fun _ => ⟨t,none,#[],true,[]⟩).toList).toArray
+
+def World.views (w : World) : Array Way := (w.hosts.flatMap fun (t,h) => (h.spec.methods.filter (·.view)).map (·.way t)).toArray
 
 mutual
 def lits : Expr → List Nat
@@ -214,6 +259,14 @@ structure Setup where
   hosts : Array Nat := #[]
   /-- Keep a line for each order of magnitude. -/
   sized : Bool := true
+  /-- Addresses whose methods observe the external token ledger. -/
+  readers : Array Nat := #[]
+  /-- The views, if they matter for the statement. -/
+  views : Array Way := #[]
+
+def Setup.way? (s : Setup) (target : Nat) (method : Option String) : Option Way :=
+  let is (y : Way) : Bool := y.target = target && y.method == method
+  s.ways.find? is <|> s.views.find? is
 
 /-- The numbers that a method asks other contracts for. The methods of a token are answered without them. -/
 def asks : Body → Nat
@@ -224,13 +277,21 @@ def asks : Body → Nat
   | .branch _ _ x y rest => asks x + asks y + asks rest
   | .inline _ _ _ _ x rest => asks x + asks rest
 
+private def balanceReaders (w : World) : Array Nat :=
+  w.hosts.toArray.filterMap fun (addr, host) =>
+    let entries := host.spec.methods ++ host.spec.receive.toList
+    if entries.any (fun m => (signatures m.body).contains "balanceOf(address)") then some addr else none
+
 def Arena.setup (a : Arena) : Setup :=
   let start := (a.starts[0]?.map (·.world)).getD default
   let known := (start.hosts.flatMap fun (_,h) => constants h.spec).foldl (fun s n => if s.contains n then s else s.push n) #[]
   let tokens := (start.purse.map (·.1.1)).foldl (fun s n => if n = 0 || s.contains n then s else s.push n) #[]
-  ⟨a,start.ways,known,a.callers ++ a.others ++ tokens ++ (start.hosts.map (·.1)).toArray,
+  -- In a history of several contracts nobody comes in while one of them waits.
+  let several := a.starts[0]?.any fun x => 1 < x.family.length
+  let ways := if several then start.ways.map ({· with during := []}) else start.ways
+  ⟨a,ways,known,a.callers ++ a.others ++ tokens ++ (start.hosts.map (·.1)).toArray,
     (start.hosts.map fun (_,h) => ((h.spec.methods.map fun m => asks m.body).foldl max 0)).foldl max 0,
-    (start.hosts.map (·.1)).toArray,true⟩
+    (start.hosts.map (·.1)).toArray,true,balanceReaders start,if a.looks then start.views else #[]⟩
 
 /-- Everything that stands in the world. What belongs to the caller comes first. -/
 def places (w : World) (who : Nat) : Array Place × Array Place := Id.run do
@@ -324,7 +385,7 @@ def Way.move (s : Setup) (w : World) (y : Way) (who : Nat) : Rand Move := do
 
 /-- Changes one argument, or who calls. -/
 def Move.changed (s : Setup) (w : World) (m : Move) : Rand Move := do
-  let some y := s.ways.find? fun y => y.target = m.target && y.method == m.method | return m
+  let some y := s.way? m.target m.method | return m
   let near := places w m.caller
   if !y.during.isEmpty && (← chance 40) then return {m with inside := ← y.visits s w}
   if s.asked > 0 && (← chance 20) then return {m with told := ← (Array.range s.asked).mapM fun _ => number s near}
@@ -344,9 +405,12 @@ def ruledOut : Int := -2^299
 its method: a liquidation fails until the price falls, and then it is the one that matters. -/
 def choose (s : Setup) : Rand (Option (Nat × Way × UInt64)) := do
   let mut last := none
+  let mut from_ := s.ways
+  -- A contract with nothing but views has no other way.
+  if !s.views.isEmpty then if ← chance (if s.ways.isEmpty then 100 else 20) then from_ := s.views
   for _ in [0:12] do
     let who ← among s.arena.callers 1
-    let some y := s.ways[← below s.ways.size]? | return none
+    let some y := from_[← below from_.size]? | return none
     unless s.arena.may who y.target y.method do continue
     let key := hash (who,y.target,y.method)
     let (tried,good) := (← get).odds.getD key (0,0)
@@ -359,7 +423,7 @@ they received last. So a trade is taken back. -/
 def back (s : Setup) (x : Course) : Rand (Option (Way × Move)) := do
   let some p := x.played[← below x.played.size]? | return none
   let .method name args := p.deed.input | return none
-  let some y := s.ways.find? fun y => y.target = p.deed.target && y.method == some name | return none
+  let some y := s.way? p.deed.target name | return none
   let who := p.deed.caller
   let mut out := args.toArray.map Amount.lit
   let isPlace (t : Ty) : Bool := match t with | .index _ | .address => true | _ => false
@@ -376,8 +440,57 @@ def back (s : Setup) (x : Course) : Rand (Option (Way × Move)) := do
   let wait ← if ← chance 50 then pure 0 else delay s x.world
   return some (y,⟨who,y.target,y.method,.lit p.deed.value,out,wait,#[],1,← y.visits s x.world⟩)
 
-/-- A move that succeeds, after a few tries. -/
-def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
+/-- Only sample funded senders. A token represented by a contract has its own transfer method. -/
+def Setup.fund (s : Setup) (x : Course) : Rand (Option Move) := do
+  if s.readers.isEmpty then return none
+  let balances := x.world.purse.toArray.filter fun ((token, who), amount) =>
+    amount > 0 && token != 0 && (x.world.host token).isNone && s.arena.callers.contains who
+  let some ((token, who), limit) := balances[← below balances.size]? | return none
+  let some destination := s.readers[← below s.readers.size]? | return none
+  let sample := (← number s (places x.world who)).read x.world
+  let amount := max 1 (min limit sample)
+  return some {caller := who, target := token, method := some "transfer(address,uint256)",
+               args := #[.lit destination, .lit amount]}
+
+/-- Plays all of these moves, if each of them succeeds. -/
+def Course.goes (x : Course) (ms : Array Move) : Option Course := ms.foldlM (init := x) fun x m =>
+  match m.play x.world with
+  | .ok (w,p) => some {x with world := w, played := x.played.push p}
+  | .error _ => none
+
+/-- Does the method take tokens from somebody? -/
+def takes (w : World) (m : Move) : Bool := ((w.host m.target).bind fun h => h.spec.methods.find? fun n => some n.canonical == m.method).any fun n =>
+  (called n.body).any fun (_,sig) => sig.name == "transferFrom"
+
+/-- A contract from which another one can take what somebody has approved. -/
+def tokenLike (p : Core.Spec) : Bool :=
+  ["approve(address,uint256)","transferFrom(address,address,uint256)"].all fun n => p.methods.any (·.canonical == n)
+
+/-- What a user does before a contract can take tokens from them: they allow it, and if they have none, somebody gives them some first. By
+chance these two or three calls hardly ever fit together, and then the search never sees a contract with money in it. -/
+def prepared (s : Setup) (x : Course) (m : Move) (most : Nat := s.arena.longest) : Option (Array Move × Course) := Id.run do
+  let left := most - x.played.size
+  if left < 2 || !takes x.world m then return none
+  let try_ (ms : Array Move) : Option (Array Move × Course) := (x.goes ms).map (ms,·)
+  for (q,h) in x.world.hosts do
+    if q = m.target || !tokenLike h.spec then continue
+    let allow : Move := ⟨m.caller,q,some "approve(address,uint256)",.lit 0,#[.lit m.target,.lit (2^256-1)],0,#[],1,#[]⟩
+    if let some r := try_ #[allow,m] then return some r
+    if left < 3 then continue
+    for other in s.arena.callers do
+      if other = m.caller then continue
+      let has := (places x.world other).1.find? fun | .field a _ keys => a = q && keys == [other] | _ => false
+      let some p := has | continue
+      let give : Move := ⟨other,q,some "transfer(address,uint256)",.lit 0,#[.lit m.caller,.part p 1 2 0 0],0,#[],1,#[]⟩
+      if let some r := try_ #[give,allow,m] then return some r
+  return none
+
+/-- Moves that succeed, after a few tries: mostly one, and more if a contract needs tokens for it. -/
+def next (s : Setup) (x : Course) : Rand (Option (Array Move × Course)) := do
+  if !s.readers.isEmpty && (← chance 30) then
+    if let some tx ← s.fund x then
+      modify fun state => {state with calls := state.calls + 1}
+      if let some paid := x.goes #[tx] then return some (#[tx],paid)
   let some (who,y,key) ← choose s | return none
   let again ← if ← chance 12 then back s x else pure none
   let key := match again with | some (y,m) => hash (m.caller,y.target,y.method) | none => key
@@ -385,11 +498,12 @@ def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
   let note (good : Bool) : Rand Unit := modify fun d =>
     let (n,k) := d.odds.getD key (0,0)
     {d with odds := d.odds.insert key (if n < 400 then (n+1,if good then k+1 else k) else (n/2,k/2))}
-  for _ in [0:6] do
+  for i in [0:6] do
     modify fun d => {d with calls := d.calls + 1}
-    match m.play x.world with
-    | .ok (w,p) =>
-      let x' := {x with world := w, played := x.played.push p}
+    let found := match x.goes #[m] with | some x' => some (#[m],x') | none => if i = 0 then prepared s x m else none
+    match found with
+    | some (ms,x') =>
+      let w := x'.world
       let v := s.arena.score x'
       let good := v > ruledOut || v ≥ s.arena.score x
       note good
@@ -400,8 +514,8 @@ def next (s : Setup) (x : Course) : Rand (Option (Move × Course)) := do
         if !touched || seen.contains what then d else {d with reach := d.reach.insert x.start (what :: seen)}
       -- Some premises can hold again later, so not every such call is dropped.
       if !good && (← chance 70) then return none
-      return some (m,x')
-    | .error _ => m ← m.changed s x.world
+      return some (ms,x')
+    | none => m ← m.changed s x.world
   return none
 
 /-- Who has used which methods, where only the order of their first calls names the people. Calls without an effect do not
@@ -445,8 +559,9 @@ def complete (s : Setup) (l : Line) (x : Course) (tries : Nat) : Rand Line := do
     for _ in [0:tries] do
       if let some (m,x') ← next s x then
         let v := s.arena.score x'
+        if l.moves.size + m.size > s.arena.longest then continue
         if v > (match found with | some (k,_) => k.score | none => l.score) then
-          found := some ({l with moves := l.moves.push m, score := v, parts := x'.parts},x')
+          found := some ({l with moves := l.moves ++ m, score := v, parts := x'.parts},x')
     let some (l',x') := found | break
     l := l'; x := x'
   return l
@@ -471,8 +586,8 @@ def longer (s : Setup) (l : Line) : Rand (Array Move) := do
     let some m := l.moves[i]? | return l.moves
     return l.moves.insertIdx! (min (i + (← below 2)) l.moves.size) m
   let (_,x) := replay s.arena {l with moves := l.moves.extract 0 i}
-  let some (m,_) ← next s x | return l.moves
-  return l.moves.insertIdx! i m
+  let some (ms,_) ← next s x | return l.moves
+  return l.moves.extract 0 i ++ ms ++ l.moves.extract i l.moves.size
 
 /-- What kind of situation this is: which entries are not zero, and the largest numbers roughly. The search keeps the best
 line for each kind, so that it can go on from a loan although nobody has gained from it yet. -/
@@ -636,7 +751,8 @@ def attempt (s : Setup) (pool : Pool) (kept best : Array Line) : Rand (Line × P
     if ← chance 20 then (l,x) := replay s.arena {l with moves := l.moves.extract 0 (← below (l.moves.size + 1))}
   for _ in [0:← below (min 4 (s.arena.longest - l.moves.size) + 1)] do
     if let some (m,x') ← next s x then
-      l := {l with moves := l.moves.push m, score := s.arena.score x', parts := x'.parts}; x := x'
+      if l.moves.size + m.size > s.arena.longest then break
+      l := {l with moves := l.moves ++ m, score := s.arena.score x', parts := x'.parts}; x := x'
       pool := pool.keep (x.kind s.sized) l
   let done ← complete s l x 8
   let (done,more) ← if done.moves.isEmpty then pure (done,pool) else improve s pool done 6
@@ -649,9 +765,11 @@ def Line.shape (l : Line) : UInt64 := hash (l.start,l.moves.toList.map fun m => 
 /-- The same call with other amounts below `size`. An amount that refers to something, such as all that somebody has, mostly
 stays. -/
 def Move.redrawn (s : Setup) (size : Nat) (m : Move) : Rand Move := do
-  let some y := s.ways.find? fun y => y.target = m.target && y.method == m.method | return m
+  let some y := s.way? m.target m.method | return m
   let draw (n : Amount) : Rand Amount := do
     if let .part .. := n then if ← chance 60 then return n
+    -- An approval without a limit stays one.
+    if let .lit k := n then if 2^128 ≤ k then return n
     if ← chance 10 then return n
     return .lit (1 + (← below size))
   let args ← (m.args.zipIdx).mapM fun (n,i) => match y.slots[i]? with
@@ -750,12 +868,100 @@ def moved (s : Setup) (l : Line) : Rand Line := do
     if best.score > 0 then break
   return if best.score > ruledOut then best else l
 
+/-- Without the calls that change nothing about how near the statement is to breaking. They would fill the history. -/
+def plainer (s : Setup) (l : Line) : Line := Id.run do
+  let mut l := l
+  for k in [0:l.moves.size] do
+    let (l',_) := replay s.arena {l with moves := l.moves.eraseIdxIfInBounds (l.moves.size - 1 - k)}
+    if l'.score ≥ l.score && !l'.moves.isEmpty then l := l'
+  return l
+
+/-- As `replay`, and whoever lacks tokens for a call gets them first. -/
+def helped (s : Setup) (l : Line) : Line := Id.run do
+  let mut x := (s.arena.starts[l.start]?).getD s.arena.starts[0]!
+  let mut out := #[]
+  for (m,k) in l.moves.zipIdx do
+    let most := s.arena.longest + s.arena.spare
+    if k ≥ s.arena.longest || x.played.size ≥ most then break
+    match x.goes #[m] with
+    | some x' => x := x'; out := out.push m
+    | none => if let some (ms,x') := prepared s x m most then x := x'; out := out ++ ms
+  return {l with moves := out, score := s.arena.score x, parts := x.parts}
+
+/-- The others do what one of them did, at some time after it: only this call, or everything that they did. What a contract owes is rounded once
+for each of them, so some mistakes show only when several take part, and the amounts of one person never tell. Half of the time they come after
+everything else, and what happened after the first one happens once more after them. -/
+def followed (s : Setup) (l : Line) : Rand Line := do
+  let l := plainer s l
+  let i ← below l.moves.size
+  let some first := l.moves[i]? | return l
+  let who := first.caller
+  let as (other : Nat) (m : Move) : Move := {m with caller := other, args := m.args.map fun v => if v == .lit who then .lit other else v}
+  if ← chance 50 then
+    let rest := l.moves.extract (i+1) l.moves.size
+    let more := (s.arena.callers.filter (· != who)).map (as · first)
+    let moves := l.moves ++ more ++ rest
+    if moves.size ≤ s.arena.longest then return helped s {l with moves}
+  let whole ← chance 40
+  let mut moves := l.moves
+  for other in s.arena.callers do
+    if other = who then continue
+    let mut at_ := 0
+    -- In the order in which the first one did it.
+    for m in l.moves do
+      if m.caller != who || !(whole || m == first) then continue
+      if moves.size ≥ s.arena.longest then break
+      let start := max at_ ((moves.findIdx? (· == m)).getD 0 + 1)
+      at_ := start + (← below (moves.size + 1 - start))
+      moves := moves.insertIdx! at_ (as other m)
+      at_ := at_ + 1
+  return helped s {l with moves}
+
 /-- The best of some tries to redraw the amounts. -/
 def settled (s : Setup) (l : Line) (tries : Nat) : Rand Line := do
   let mut best := l
   for _ in [0:tries] do
     let size ← size
     let (l',_) := replay s.arena {l with moves := ← l.moves.mapM (·.redrawn s size)}
+    if l'.score > best.score then best := l'
+    if best.score > 0 then break
+  return best
+
+/-- A proof has stopped at a method. What a call of it breaks is often a rounding, and that shows only if several people have a part and the
+amounts are small. So somebody does something, then comes the method, then some others do the same, and the method comes once more. -/
+def aimed (s : Setup) (groups : Array (Array Line)) (tries : Nat) : Rand Line := do
+  let last (m : Option String) : Bool := m.any fun m => s.arena.ends.contains ((m.splitOn "(").headD "")
+  let l ← sample groups
+  -- One contract in two places, such as one token for two purposes, is rare among the beginnings, and often it is what the proof lacks.
+  let twice := (Array.range s.arena.starts.size).filter fun k => (s.arena.starts[k]?).any fun x => x.family.any fun r =>
+    let args := match r.door with | .create args => args | _ => []
+    let who := args.filter fun v => x.world.hosts.any (·.1 = v)
+    who.eraseDups.length < who.length
+  let l ← if twice.isEmpty || (← chance 50) then pure l else pure {l with start := ← among twice l.start}
+  let ways := s.ways.filter fun y => last y.method
+  let some y := ways[← below ways.size]? | return l
+  let others := (Array.range l.moves.size).filter fun i => l.moves[i]?.any fun m => m.target = y.target && m.method != y.method
+  let i ← among others 0
+  let some first := l.moves[i]? | return l
+  let end_ : Rand Move := do
+    match l.moves.find? fun m => m.target = y.target && m.method == y.method with
+    | some m => if ← chance 70 then return m else return {m with caller := ← among s.arena.callers 1}
+    | none => y.move s (replay s.arena l).2.world (← among s.arena.callers 1)
+  let as (other : Nat) : Move := {first with caller := other, args := first.args.map fun v => if v == .lit first.caller then .lit other else v}
+  let before := if ← chance 50 then #[] else l.moves.extract 0 (min i 3)
+  let more := (s.arena.callers.filter (· != first.caller)).map as
+  -- The method can also show at the end what another one has done before: then this one comes in between, and everybody ends in the method.
+  let between := (l.moves.extract (i+1) l.moves.size).filter fun m => m.target = y.target && m.method != first.method && m.method != y.method
+  let l ← if !between.isEmpty && (← chance 50) then do
+      let m ← among between first
+      let mut ends := #[]
+      for who in s.arena.callers do ends := ends.push {← end_ with caller := who}
+      pure (helped s {l with moves := #[first,m] ++ more ++ #[m] ++ ends})
+    else pure (helped s {l with moves := before ++ #[first,← end_] ++ more ++ #[← end_]})
+  let mut best := l
+  for _ in [0:tries] do
+    let size ← among #[4,8,64,1000] 8
+    let (l',_) := replay s.arena {l with moves := ← l.moves.mapM fun m => if (m.method.getD "").startsWith "approve(" then pure m else m.redrawn s size}
     if l'.score > best.score then best := l'
     if best.score > 0 then break
   return best
@@ -819,10 +1025,11 @@ def explore (a : Arena) (seed : UInt64) (ms : Nat) (stop : Nat → IO Bool := fu
       let most := min 20000 (max 1000 (3000 * g.calls / ((← IO.monoMsNow) - begun + 1)))
       let ((l,x),g') := (do
         let l ← sample groups
-        let k ← below 10
+        let k ← below 12
         let l ← if n % 6 = 0 then multiplied s l 16 most else if k < 4 then pure (repeated s l)
           else if k < 6 then moved s l
-          else settled s (← if k < 8 then pure (replay s.arena {l with moves := ← longer s l}).1 else pure l) 16
+          else if !a.ends.isEmpty && k < 11 then aimed s groups 24
+          else settled s (← if k < 8 then pure (replay s.arena {l with moves := ← longer s l}).1 else if k < 10 then pure l else followed s l) 16
         return (l,(replay s.arena l).2) : Rand (Line × Course)).run g
       g := g'
       if l.score > 0 then

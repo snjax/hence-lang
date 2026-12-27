@@ -1,0 +1,36 @@
+interface Currency {
+  view balanceOf(who: address): UInt
+  transferFrom(owner: address, recipient: address, n: UInt): bool
+  transfer(recipient: address, n: UInt): bool
+}
+
+contract SafeVault {
+  endpoint Coin using Currency
+  state asset: Coin
+  relation unitsOf(address): UInt
+  state issued: UInt
+  state reserves: UInt
+
+  constructor(coin: Coin) { asset = coin }
+  invariant issued == sum(unitsOf)
+
+  external deposit(coins: UInt) {
+    let units = max ? { units * (reserves + 1) <= coins * (issued + 1) }
+    require units > 0
+    unitsOf(caller) += units
+    issued += units
+    receive coins of asset
+    reserves += coins
+    return units
+  }
+
+  external redeem(units: UInt) {
+    require units > 0
+    let payout = max ? { payout * (issued + 1) <= units * (reserves + 1) }
+    issued -= units
+    unitsOf(caller) -= units
+    reserves -= payout
+    pay payout of asset
+    return payout
+  }
+}

@@ -14,7 +14,7 @@ theorem guards : Guards Token.spec Token.State.Account_balance (fun s k => ∀ x
 theorem nothing_allowed (h : Life Token.spec) (k x : Nat) : h.start.limit k x = 0 := by
   have s := h.created
   cases s with | create s => open_step s of Token; simp [*]
-theorem one_call (me coin : Nat) : ∀ a c m xs b, Skimmer.Valid a → Skimmer.Valid b → Skimmer.Step a c m xs b → c.self = me → c.sender ≠ me → a.coin = coin →
+theorem one_call (me coin : Nat) : ∀ a c m xs b, Skimmer.Valid a → Skimmer.Valid b → Skimmer.Step a c m xs b → Called me c xs → a.coin = coin →
     b.coin = coin ∧ (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
     ∀ n m : Nat, Ledger me coin (xs.map fun x => (x.request,x.reply)) n m → (a.reserve : Int) ≤ n → (b.reserve : Int) ≤ m := by covers_law
 theorem nothing_owed (h : Life Skimmer.spec) : h.start.reserve = 0 := by
@@ -29,18 +29,18 @@ theorem reserve_covered (h : Two) (own : h.box.start.coin = h.coin.me) : h.box.n
 /-- error: not shown
 collect: could not show that it brings in what it adds to the debt -/
 #guard_msgs in
-example (me coin : Nat) : ∀ a c m xs b, Greedy.Valid a → Greedy.Valid b → Greedy.Step a c m xs b → c.self = me → c.sender ≠ me → a.coin = coin →
+example (me coin : Nat) : ∀ a c m xs b, Greedy.Valid a → Greedy.Valid b → Greedy.Step a c m xs b → Called me c xs → a.coin = coin →
     b.coin = coin ∧ (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
     ∀ n m : Nat, Ledger me coin (xs.map fun x => (x.request,x.reply)) n m → (a.reserve : Int) ≤ n → (b.reserve : Int) ≤ m := by covers_law
 
 /-! With two coins the proof needs that they differ. The invariant of the source says so, and the statement need not repeat it. -/
-theorem of_two (me coin : Nat) : ∀ a c m xs b, Collector.Valid a → Collector.Valid b → Collector.Step a c m xs b → c.self = me → c.sender ≠ me → a.coin = coin →
+theorem of_two (me coin : Nat) : ∀ a c m xs b, Collector.Valid a → Collector.Valid b → Collector.Step a c m xs b → Called me c xs → a.coin = coin →
     b.coin = coin ∧ (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
     ∀ n m : Nat, Ledger me coin (xs.map fun x => (x.request,x.reply)) n m → (a.owed : Int) ≤ n → (b.owed : Int) ≤ m := by covers_law
 /-- error: not shown
 collect: could not show that it brings in what it adds to the debt -/
 #guard_msgs in
-example (me coin : Nat) : ∀ a c m xs b, CollectorOver.Valid a → CollectorOver.Valid b → CollectorOver.Step a c m xs b → c.self = me → c.sender ≠ me → a.coin = coin →
+example (me coin : Nat) : ∀ a c m xs b, CollectorOver.Valid a → CollectorOver.Valid b → CollectorOver.Step a c m xs b → Called me c xs → a.coin = coin →
     b.coin = coin ∧ (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
     ∀ n m : Nat, Ledger me coin (xs.map fun x => (x.request,x.reply)) n m → (a.owed : Int) ≤ n → (b.owed : Int) ≤ m := by covers_law
 

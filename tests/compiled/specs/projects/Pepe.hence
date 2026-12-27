@@ -64,8 +64,9 @@ contract Pepe {
     move(sender, recipient, amount)
     require allowance(sender, caller) >= amount else "ERC20: transfer amount exceeds allowance"
     require caller != zero else "ERC20: approve to the zero address"
-    allowance(sender, caller) -= amount
-    emit Approval(sender, caller, allowance(sender, caller) - amount)
+    let updated = allowance(sender, caller) - amount
+    allowance(sender, caller) = updated
+    emit Approval(sender, caller, updated)
     return true
   }
 
@@ -90,8 +91,9 @@ contract Pepe {
     require allowance(caller, spender) + more < 2^256 else Panic(17)
     require caller != zero else "ERC20: approve from the zero address"
     require spender != zero else "ERC20: approve to the zero address"
-    allowance(caller, spender) += more
-    emit Approval(caller, spender, allowance(caller, spender) + more)
+    let updated = allowance(caller, spender) + more
+    allowance(caller, spender) = updated
+    emit Approval(caller, spender, updated)
     return true
   }
 
@@ -99,8 +101,9 @@ contract Pepe {
     require allowance(caller, spender) >= less else "ERC20: decreased allowance below zero"
     require caller != zero else "ERC20: approve from the zero address"
     require spender != zero else "ERC20: approve to the zero address"
-    allowance(caller, spender) -= less
-    emit Approval(caller, spender, allowance(caller, spender) - less)
+    let updated = allowance(caller, spender) - less
+    allowance(caller, spender) = updated
+    emit Approval(caller, spender, updated)
     return true
   }
 
@@ -120,14 +123,14 @@ contract Pepe {
   external transferOwnership(next: address) {
     require caller == owner else "Ownable: caller is not the owner"
     require next != zero else "Ownable: new owner is the zero address"
-    owner = next
     emit OwnershipTransferred(owner, next)
+    owner = next
   }
 
   external renounceOwnership() {
     require caller == owner else "Ownable: caller is not the owner"
-    owner = zero
     emit OwnershipTransferred(owner, zero)
+    owner = zero
   }
 
   external view decimals(): uint8 = 18

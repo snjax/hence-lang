@@ -29,18 +29,19 @@ def keeps (p : Core.Spec) (l : Store) : Bool := match l.commit p true [] with
   | some (some _) => true
   | _ => false
 
-/-- The course, as if its last call had left this state. The contract has enough of every token, since nobody says how it got here. -/
+/-- The course, as if its last call had left this state. Token balances come exclusively from replaying the prefix. -/
 def Course.moved (x : Course) (l : Store) : Option Course := do
   let h ← x.world.host x.me
-  let p ← x.played.back?
+  -- Any payments following this call changed the ledger, leaving the stored fields alone.
+  let trailing ← x.played.reverse.findIdx? (·.funding.isNone)
+  let pos := x.played.size - trailing - 1
+  let p ← x.played[pos]?
   let k ← p.records.findIdx? fun (at_,r) => at_ = x.me && r.door matches .enter _
   let (at_,r) ← p.records[k]?
   let .done _ vs logs := r.result | none
-  let assets := (x.world.purse.map (·.1.1)).eraseDups
-  let purse := assets.foldl (fun q a => q.put a x.me (q.held a x.me + 10^30)) x.world.purse
   let world : World := x.world.withHost x.me {h with store := l}
   let last : Played := {p with records := p.records.set! k (at_,{r with result := .done l vs logs})}
-  return {x with world := {world with purse := purse}, played := x.played.pop.push last}
+  return {x with world, played := x.played.set! pos last}
 
 def Leap.state (a : Arena) (y : Leap) : Option (Course × Store) := do
   let (_,x) := replay a y.line
@@ -117,7 +118,7 @@ def leapOnce : Rand (Option Leap) := do
   let want ← below 3
   for _ in [0:8] do
     if moves.size > want then break
-    if let some (m,x') ← next s x then x := x'; moves := moves.push m
+    if let some (m,x') ← next s x then x := x'; moves := moves ++ m
   if moves.isEmpty then return none
   let some h := x.world.host x.me | return none
   let line : Line := {start := begin_, moves}
@@ -208,6 +209,7 @@ structure Stuck where
   text : String
   /-- These calls. The last one begins in the state that was chosen. -/
   story : Story
+  payments : List (Nat × Funding)
 
 unsafe def leapUnsafe (statement : Lean.Expr) (seconds : Nat) : MetaM (Option Stuck) := do
   let some a ← asked? statement | return none
@@ -252,6 +254,7 @@ unsafe def leapUnsafe (statement : Lean.Expr) (seconds : Nat) : MetaM (Option St
   let calls := told.drop 1
   let mut out := #[s!"  {(told.head?.map (·.who)).getD ""} creates {p.name}({", ".intercalate ((told.head?.map (·.args)).getD [] |>.map fun (n,v) => s!"{n} = {v}")})"]
   for (c,i) in calls.dropLast.zipIdx 1 do out := out.push s!"  {i}. {line c}"
+  for (pos,tx) in x.payments do out := out.push (tx.line ns pos).describe
   unless reached do
     out := out.push "  suppose that the state is now another one, which keeps all invariants and the statement:"
     for ((f,ks),v) in y.cells do
@@ -262,7 +265,7 @@ unsafe def leapUnsafe (statement : Lean.Expr) (seconds : Nat) : MetaM (Option St
   out := out.push <| s!"  then this is false: {claim}" ++ match sides with | some (u,v) => s!", the left side is {u} and the right side {v}" | none => ""
   out := out.push <| if reached then "  These calls should be a history that breaks the statement, but Lean has not checked it."
     else "  If calls can lead to such a state, the statement is false. If not, an invariant is missing that excludes it."
-  return some ⟨((calls.getLast?.map (·.method)).getD ""),reached,"\n".intercalate out.toList,t⟩
+  return some ⟨((calls.getLast?.map (·.method)).getD ""),reached,"\n".intercalate out.toList,t,x.payments⟩
 
 /-- A state that keeps all invariants and the statement, and a call after which the statement is false. `none` if nothing was found in
 this time, or if the statement has a form that the search does not know. -/

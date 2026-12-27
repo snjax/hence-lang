@@ -32,7 +32,6 @@ contract Guard {
   external take(amount: uint256) {
     require nonreentrant_lock != 2
     require owed(caller) >= amount else "owed"
-    let owed_before = owed(caller)
     nonreentrant_lock = 2
     let answer1 = call token.transfer(caller, amount) during (put, take, token, total, owed) else its reason
     require answer1 else "out"

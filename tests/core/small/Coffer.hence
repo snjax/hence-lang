@@ -24,15 +24,15 @@ contract Coffer {
   }
   external close() {
     let me = Owner(caller)
-    me.coins = 0
     total -= me.coins
+    me.coins = 0
   }
   external both(other: Owner) {
     let me = Owner(caller)
     require me != other
+    total -= me.coins + other.coins
     me.coins = 0
     other.coins = 0
-    total -= me.coins + other.coins
   }
   external move(to: Owner, amount: UInt) {
     let me = Owner(caller)

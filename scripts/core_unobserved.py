@@ -10,8 +10,7 @@ field, but it names none that matters. Two things do not count: the limit of the
 and that anybody can read the storage of a contract from outside. The build doesn't know the statements of a project, so it
 also names a field that only a statement mentions.
 
-The idea to begin with the effects and to repeat until nothing changes is from backend/core/demand.py in the branch
-codex/compiler (821cfe017), which removes writes from a program.
+It begins with the effects and repeats until nothing changes, as an optimiser does that removes writes from a program.
 """
 
 

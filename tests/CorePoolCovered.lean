@@ -5,7 +5,7 @@ Each reserve with the fees that nobody has collected yet is at most what the poo
 between two calls from outside, and only about tokens with such a specification. -/
 open Hence.Core Hence.Core.Spec Hence.Core.Theory
 hence_import Token from "../examples/fixed/Token.hence"
-hence_import Pool from "../examples/core/ThreePool.hence"
+hence_import ThreePool as Pool from "../examples/core/ThreePool.hence"
 hence_together Four with pool : Pool, x : Token, y : Token, z : Token
 
 theorem guards : Guards Token.spec Token.State.Account_balance (fun s k => ∀ x, s.limit k x = 0) ["transfer","transferFrom","balanceOf","allowance","totalSupply"] := by guards_law
@@ -21,7 +21,7 @@ structure Coins (h : Four) : Prop where
   y : h.pool.start.token 1 = h.y.me
   z : h.pool.start.token 2 = h.z.me
   shares : ∀ i, i ≠ .pool → h.pool.start.shares ≠ Together.me h i
-theorem first_call (me coin : Nat) : ∀ a c m xs b, Pool.Valid a → Pool.Valid b → Pool.Step a c m xs b → c.self = me → c.sender ≠ me →
+theorem first_call (me coin : Nat) : ∀ a c m xs b, Pool.Valid a → Pool.Valid b → Pool.Step a c m xs b → Called me c xs →
     a.token 0 = coin ∧ a.token 1 ≠ coin ∧ a.token 2 ≠ coin ∧ a.shares ≠ coin →
     (b.token 0 = coin ∧ b.token 1 ≠ coin ∧ b.token 2 ≠ coin ∧ b.shares ≠ coin) ∧
     (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
@@ -35,7 +35,7 @@ theorem first_coin (h : Four) (c : Coins h) : h.pool.now.reserve 0 + h.pool.now.
     ⟨c.x,fun e => apart (i := .y) nofun (c.y.symm.trans e),fun e => apart (i := .z) nofun (c.z.symm.trans e),c.shares .x nofun⟩
     (by show ((h.pool.start.reserve 0 + h.pool.start.accrued 0 : Nat) : Int) ≤ _; rw [zero.1,zero.2]; exact Int.natCast_nonneg _)
   exact Int.ofNat_le.mp this
-theorem second_call (me coin : Nat) : ∀ a c m xs b, Pool.Valid a → Pool.Valid b → Pool.Step a c m xs b → c.self = me → c.sender ≠ me →
+theorem second_call (me coin : Nat) : ∀ a c m xs b, Pool.Valid a → Pool.Valid b → Pool.Step a c m xs b → Called me c xs →
     a.token 1 = coin ∧ a.token 0 ≠ coin ∧ a.token 2 ≠ coin ∧ a.shares ≠ coin →
     (b.token 1 = coin ∧ b.token 0 ≠ coin ∧ b.token 2 ≠ coin ∧ b.shares ≠ coin) ∧
     (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧
@@ -49,7 +49,7 @@ theorem second_coin (h : Four) (c : Coins h) : h.pool.now.reserve 1 + h.pool.now
     ⟨c.y,fun e => apart (i := .x) nofun (c.x.symm.trans e),fun e => apart (i := .z) nofun (c.z.symm.trans e),c.shares .y nofun⟩
     (by show ((h.pool.start.reserve 1 + h.pool.start.accrued 1 : Nat) : Int) ≤ _; rw [zero.1,zero.2]; exact Int.natCast_nonneg _)
   exact Int.ofNat_le.mp this
-theorem third_call (me coin : Nat) : ∀ a c m xs b, Pool.Valid a → Pool.Valid b → Pool.Step a c m xs b → c.self = me → c.sender ≠ me →
+theorem third_call (me coin : Nat) : ∀ a c m xs b, Pool.Valid a → Pool.Valid b → Pool.Step a c m xs b → Called me c xs →
     a.token 2 = coin ∧ a.token 0 ≠ coin ∧ a.token 1 ≠ coin ∧ a.shares ≠ coin →
     (b.token 2 = coin ∧ b.token 0 ≠ coin ∧ b.token 1 ≠ coin ∧ b.shares ≠ coin) ∧
     (∀ x ∈ xs, x.request.to = some coin → x.request.method ∈ ["transfer","transferFrom","balanceOf","allowance","totalSupply"] ∧ x.request.Named) ∧

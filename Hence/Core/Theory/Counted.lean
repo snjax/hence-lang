@@ -291,10 +291,9 @@ theorem gain_counts_where (h : Together p) {i j : ι} (ne : i ≠ j) {balance : 
     (G : Group) (agree : hearsAll (p i) (p j) = true := by hears) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
-  have : OneCallAtATime (p i) := Family.shut i
-  rw [Life.gain_alone,paidIn_token some_,Int.sub_zero,← gainAlone_once]
-  refine h.turns.gain_from ne agree (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_ keeps
-    (fun s c valid fits x m to => ?_) nofun start ((h.life j).birth (M := M j)).1
+  rw [Life.gain_alone_of _ (h.uninterrupted i),paidIn_token some_,Int.sub_zero,← gainAlone_once]
+  refine h.turns.elim fun _ turns => turns.gain_from agree (fun _ _ => h.me_inj) h.mem_family law (nodup_eraseDups _) (fun m => (h.life i).not_member G (List.mem_eraseDups.mp m)) some_
+    (fun s c valid fits x m to => ?_) ne keeps nofun start ((h.life j).birth (M := M j)).1
   have from_ := enter_from (K := fun _ => True) trivial fits.goes.goes (fun _ _ _ => trivial) x m
   have good := rest s c valid fits x m to
   simp only [countsAll,Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',List.all_eq_true,List.contains_iff_mem] at list
@@ -335,12 +334,11 @@ theorem gain_counts (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).
     a table, and it still holds this address.
     `ne` says that the contract is not its own token. This is exactly the condition `Gap.offers`, which the report has if the contract
     offers transfers. If it offers none, it cannot be such a token. -/
-theorem gain_without_gaps (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)
+theorem gain_without_gaps (h : Together p) {i j : ι} [OneCallAtATime (p i)] (ne : i ≠ j) {balance : (M j).State → Address → Nat} {used : List String} (law : Transfers (p j) balance used)
     (some_ : h.me j ≠ Spec.ether) (list : countsAll (p i) used = true) {token : String} {ats : List (List Nat)}
     (none_ : gaps (p i) token ats = []) {ks : List Nat} (which : ks ∈ ats) (now : (h.life i).first.state token ks = h.me j) (G : Group) (agree : hearsAll (p i) (p j) = true := by hears) :
     (h.life i).gain G (h.me j) =
       caused (fun s => (holding ((h.life i).outside G).eraseDups (balance ((M j).view s)) : Int)) (·.ctx.sender = h.me i) (h.life j).first.state (h.life j).calls := by
-  have : OneCallAtATime (p i) := Family.shut i
   exact h.gain_counts_where ne law some_ list (J := fun s => Valid (p i) s ∧ s token ks = h.me j)
     (fun s c fits here => ⟨(fits.step (M := M i) here.1).1,(token_stays none_ fits.goes.goes ks).trans here.2⟩) ⟨((h.life i).birth (M := M i)).1,now⟩
     (fun s c here fits x m to => counted_of_gaps none_ here.1 fits.goes.goes ks which x m (to.trans (congrArg some here.2.symm))) G agree

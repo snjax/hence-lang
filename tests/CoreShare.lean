@@ -4,8 +4,8 @@ import Hence.Theory
 supply of the shares, so the theorem is about both contracts in one history. The two moments lie between calls from outside. Who looks
 in the middle of a deposit sees a share that is worth less, and `diluted_inside` says that this is so in each of them. -/
 open Hence.Core Hence.Core.Spec Hence.Core.Spec.Level
-hence_import Pool from "../examples/core/ThreePool.hence"
-hence_import LP from "../examples/core/CurveLP.hence"
+hence_import ThreePool as Pool from "../examples/core/ThreePool.hence"
+hence_import CurveLP as LP from "../examples/core/CurveLP.hence"
 hence_together Curve with pool : Pool, lp : LP
 
 /-- What the requests of the pool do to the supply of its shares. -/

@@ -15,10 +15,11 @@ const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 // words come before the next prompt, since this process waits for them.
 function run(command, args, options, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, options);
     let interrupted = false;
+    // Before the child starts. Otherwise a signal that comes in between ends this process alone. Until `spawn` is through, it waits.
     const pass = signal => { interrupted ||= signal === 'SIGINT'; child.kill(signal); };
     SIGNALS.forEach(x => process.on(x, pass));
+    const child = spawn(command, args, options);
     let answer = '';
     child.stdio[3]?.on('data', data => { answer += data; });
     child.stdin?.on('error', () => {}).end(input);  // the exit code says why it did not read everything
@@ -45,24 +46,16 @@ function listed(root) {
 }
 
 // Without this a power failure could leave a folder with its final name and empty files in it. It takes some seconds.
-async function written(root) {
-  let stopped = false;
-  const stop = () => { stopped = true; };
-  SIGNALS.forEach(x => process.on(x, stop));
-  try {
-    const { folders, text } = listed(root);
-    fs.writeFileSync(path.join(root, LIST), text);
-    const names = [...text.trim().split('\n').slice(1).map(row => row.slice(66)), LIST, ...folders];
-    await Promise.all(Array.from({ length: 16 }, async () => {
-      while (names.length && !stopped) {
-        const file = await fs.promises.open(path.join(root, names.pop()));
-        try { await file.sync(); } finally { await file.close(); }
-      }
-    }));
-  } finally {
-    SIGNALS.forEach(x => process.off(x, stop));
-  }
-  if (stopped) throw Error('stopped');
+async function written(root, stopped) {
+  const { folders, text } = listed(root);
+  fs.writeFileSync(path.join(root, LIST), text);
+  const names = [...text.trim().split('\n').slice(1).map(row => row.slice(66)), LIST, ...folders];
+  await Promise.all(Array.from({ length: 16 }, async () => {
+    while (names.length && !stopped()) {
+      const file = await fs.promises.open(path.join(root, names.pop()));
+      try { await file.sync(); } finally { await file.close(); }
+    }
+  }));
 }
 
 // An empty program ends with 0, as if everything were verified. All files together take about 0.1 s.
@@ -102,21 +95,30 @@ async function engine() {
   for (const name of fs.readdirSync(cache).filter(x => x.startsWith('.install-')).map(x => path.join(cache, x))) {
     if (Date.now() - (fs.statSync(name, { throwIfNoEntry: false })?.ctimeMs ?? Infinity) > 3600e3) fs.rmSync(name, { recursive: true, force: true });
   }
-  const stage = fs.mkdtempSync(path.join(cache, '.install-'));
+  // From before the folder is there until it has its name or is gone, no signal ends this process without the lines below.
+  let stopped = false;
+  const stop = () => { stopped = true; };
+  SIGNALS.forEach(x => process.on(x, stop));
+  let stage;
   try {
+    stage = fs.mkdtempSync(path.join(cache, '.install-'));
     const env = { ...process.env };
     delete env.TAR_OPTIONS;
     const { status, signal } = await run('tar', ['-xzf', '-', '-C', stage], { env, stdio: ['pipe', 'inherit', 'inherit'] }, archive);
-    if (signal) throw Error('stopped');
+    if (signal || stopped) throw Error('stopped');
     if (status) throw Error(`The engine cannot be unpacked in ${cache}`);
-    await written(stage);
+    await written(stage, () => stopped);
+    // A signal that came during a step without a pause is delivered here.
+    await new Promise(setImmediate);
+    if (stopped) throw Error('stopped');
     try {
       fs.renameSync(stage, root);
     } catch (error) {
       if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
     }
   } finally {
-    fs.rmSync(stage, { recursive: true, force: true });
+    if (stage) fs.rmSync(stage, { recursive: true, force: true });
+    SIGNALS.forEach(x => process.off(x, stop));
   }
   return root;
 }

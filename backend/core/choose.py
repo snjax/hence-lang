@@ -19,7 +19,7 @@ import os
 
 from . import codegen
 from .computed import Needed
-from .ir import IRError
+from .ir import IRError, TooLong
 
 BYTE = 216              # gas for the creation of one byte of code, with its calldata
 PRICES = 54, 200, 1000, 4320            # expected calls that set the price of a byte for the scheduler
@@ -185,6 +185,6 @@ def ladder(build):
 def choose(build):
     *_, (_, best) = ladder(build)
     if best is None:
-        raise IRError(f"{build.program.name}: the shortest runtime has {build.shortest:,} bytes, but at most "
-                      f"{codegen.LIMIT:,} can be deployed")
+        raise TooLong(f"{build.program.name}: the shortest runtime has {build.shortest:,} bytes, but at most "
+                      f"{codegen.LIMIT:,} can be deployed", build.shortest)
     return best[0]

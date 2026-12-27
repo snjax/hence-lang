@@ -214,19 +214,22 @@ def tolerant(rpc, workload, init, trace):
 
 
 def replayed(rpc, init, args, steps, trace):
-    """A list of (tag, transaction without a target) for a contract that calls no other."""
+    """A list of (tag, transaction without a target) for a contract that calls no other. The blocks have the same times for every
+    image, one second apart, so an answer that depends on the time is no difference."""
     from run import isolated
     with isolated(rpc):
         sender = rpc.call("eth_accounts")[0]
+        rpc.call("evm_setNextBlockTimestamp", hex(START + 1000))
         receipt = rpc.send({"from": sender, "data": "0x" + (init + args).hex(), "gas": hex(MOST)})
         if receipt["status"] != "0x1":
             return dict(deployment=None, notes=["the deployment reverts"], calls=[])
         target, paid = receipt["contractAddress"].lower(), int(receipt["gasUsed"], 16)
         code = bytes.fromhex(rpc.call("eth_getCode", target, "latest")[2:])
         calls = []
-        for tag, tx in steps:
+        for i, (tag, tx) in enumerate(steps, 1):
             tx = dict(tx, to=target, gas=hex(MOST))
             _, output = rpc.query(tx)
+            rpc.call("evm_setNextBlockTimestamp", hex(START + 1000 + i))
             receipt = rpc.send(tx)
             parts, slots = look(rpc, receipt, target, [target], bytes.fromhex(tx["data"][2:])) if trace else (None, {})
             calls.append(dict(tag=tag, ok=receipt["status"] == "0x1", gas=int(receipt["gasUsed"], 16), parts=parts, slots=slots, output=output,
@@ -275,6 +278,9 @@ def arguments(inputs, people, chance):
     return None if None in flat else b"".join(x.to_bytes(32, "big") for x in flat)
 
 
+START = 1_800_000_000        # the time of the first block, for the search of a history and for each of its replays
+
+
 def searched(rpc, init, abi, seed=1, size=40):
     """A history for any contract without calls to others: each call is one of those that succeed now, if some do, and
     every sixth is refused. The search asks the first image only."""
@@ -283,6 +289,8 @@ def searched(rpc, init, abi, seed=1, size=40):
     people = rpc.call("eth_accounts")[:3]
     born = next((x["inputs"] for x in abi if x["type"] == "constructor"), [])
     methods = [x for x in abi if x["type"] == "function" and arguments(x["inputs"], people, chance) is not None]
+    if not methods:
+        raise Failed("there is no method to call, so there is no history to play")
     names = {x["name"] + str(i): x["name"] + "(" + ",".join(y["type"] for y in x["inputs"]) + ")" for i, x in enumerate(methods)}
     tags = {k: rpc.keccak(v.encode())[2:10] for k, v in names.items()}
     with isolated(rpc):
@@ -342,6 +350,9 @@ x = codegen.compile(program, codegen.Options(**{k: v for k, v in given.items() i
 (out / "hints.json").write_text(json.dumps(x.hints) + "\n")
 (out / "abi.json").write_text(core.interface(source))
 """
+
+
+FAULT = "this tool fails"
 
 
 class Failed(Exception):
@@ -437,7 +448,7 @@ def played(job):
     workload, init, plan, trace = job
     import run
     run.toolchain.activate()
-    with run.chain.anvil("--steps-tracing") as rpc:
+    with run.chain.anvil("--steps-tracing", *([] if workload in PROTOCOLS else ["--timestamp", str(START)])) as rpc:
         run.check_gas_schedule(rpc)
         if workload in PROTOCOLS:
             return tolerant(rpc, workload, init, trace)
@@ -475,7 +486,7 @@ def measure(workload, places, jobs=3):
         given = {name: image(place, source) for name, place in places.items() if place != "references"}
         plan = None
         if workload not in PROTOCOLS:
-            with run.chain.anvil() as rpc:
+            with run.chain.anvil("--timestamp", str(START)) as rpc:
                 if workload in SOURCES:
                     plan = local(rpc, workload)
                 else:
@@ -598,11 +609,11 @@ def detail(runs, name):
     return grid(head, rows)
 
 
-def many(folder, places, jobs):
-    """One row for each specification in FOLDER."""
+def many(folder, places, jobs, part=(1, 1)):
+    """One row for each specification in FOLDER, or in every N-th of them for the part K of N, and the same as numbers."""
     names, rows, missing, apart = list(places), [], [], []
     sums = {x: Counter() for x in names}
-    files = sorted(str(x) for x in Path(folder).rglob("*.hence"))
+    files = sorted(str(x) for x in Path(folder).rglob("*.hence"))[part[0]-1::part[1]]
     with ProcessPoolExecutor(jobs, mp_context=get_context("fork")) as pool:
         jobs = {file: pool.submit(attempt, file, places) for file in files}
         for file, job in jobs.items():
@@ -629,14 +640,18 @@ def many(folder, places, jobs):
     text = grid(head, rows) + "\n" + grid(["Cause", *names, *(f"{names[0]} − {x}" for x in names[1:])], parts)
     if apart:
         text += "\n* Other behaviour, so left out of the sums:\n" + "\n".join("- " + x for x in apart) + "\n"
-    return text + ("\nNot measured:\n" + "\n".join("- " + x for x in missing) + "\n" if missing else "")
+    text += "\nNot measured:\n" + "\n".join("- " + x for x in missing) + "\n" if missing else ""
+    return text, dict(files=files, sums={x: dict(sums[x]) for x in names}, other=apart, missing=missing)
 
 
 def attempt(file, places):
+    """One source that cannot be measured is named with the reason, and the others are measured all the same."""
     try:
         return measure(file, places, 1)[0]
     except Failed as exc:
         return " ".join(str(exc).split())[-250:]
+    except Exception as exc:
+        return " ".join(f"{FAULT}, {type(exc).__name__}: {exc}".split())[:250]
 
 
 def fields(run, folder):
@@ -655,6 +670,7 @@ def main():
     parser.add_argument("--out", type=Path, help="write everything that was measured to this file")
     parser.add_argument("--detail", action="store_true", help="also the parts of each call against each other image, and what each slot costs")
     parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--part", default="1/1", metavar="K/N", help="of a folder only every N-th source, beginning with the K-th")
     args = parser.parse_args()
     if not all("=" in x for x in args.images):
         parser.error("name every image: NAME=PLACE")
@@ -662,7 +678,15 @@ def main():
     if next(iter(places.values())) == "references":
         parser.error("the first image is the measure and cannot be the references")
     if Path(args.workload).is_dir():
-        print(f"## {args.workload}\n\n{many(args.workload, places, args.jobs)}")
+        part = tuple(map(int, args.part.split("/")))
+        if len(part) != 2 or not 1 <= part[0] <= part[1]:
+            parser.error("a part is K/N with K from 1 to N")
+        text, found = many(args.workload, places, args.jobs, part)
+        print(f"## {args.workload}" + (f", part {args.part}" if part[1] > 1 else "") + f"\n\n{text}")
+        if args.out:
+            args.out.write_text(json.dumps(dict(workload=args.workload, part=part, places=places, **found)) + "\n")
+        if any(f": {FAULT}" in x for x in found["missing"]):
+            raise SystemExit("the tool fails on a source that it should measure or refuse, see above")
         return
     try:
         runs, least = measure(args.workload, places, args.jobs)

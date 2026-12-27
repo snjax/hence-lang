@@ -1,0 +1,35 @@
+import "../../../../examples/core/tokens/ERC20.hence"
+// A vault with shares. What a user can take out is their part of the assets, rounded down.
+contract ShareBank {
+  endpoint Money using ERC20
+  entity Holder(who: address) { shares: UInt }
+  state coin: Money
+  state supply: UInt
+  state assets: UInt
+  invariant sum(Holder.shares) == supply
+
+  constructor(token: Money) { coin = token }
+
+  external deposit(amount: UInt) {
+    require supply == 0 || assets != 0
+    let minted = if supply == 0 then amount else amount * supply / assets
+    Holder(caller).shares += minted
+    supply += minted
+    assets += amount
+    receive amount of coin
+  }
+
+  external redeem(count: UInt) {
+    require supply != 0
+    let paidOut = count * assets / supply
+    Holder(caller).shares -= count
+    supply -= count
+    assets -= paidOut
+    pay paidOut of coin
+  }
+
+  external earn(amount: UInt) {
+    assets += amount
+    receive amount of coin
+  }
+}

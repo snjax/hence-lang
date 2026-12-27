@@ -20,6 +20,12 @@ def Ask.enters (p : Core.Spec) (a : Ask) : List Method :=
   p.methods.filter (fun m => a.during.contains m.name && EVM.methodID m.canonical == EVM.methodID a.sig.canonical) ++
     if p.any then p.taken a.during else []
 
+/-- The methods of `p` that answer this static call if it goes to `p` itself. On the chain a view answers while `p` waits, and so can any other
+    method that writes nothing on its way, whatever the source calls it. A common history has no such call, since the caller of an entry is never
+    the contract itself (`Call.Fits.stranger`). -/
+def Ask.reads (p : Core.Spec) (a : Ask) : List Method :=
+  p.methods.filter fun m => a.sig.view && EVM.methodID m.canonical == EVM.methodID a.sig.canonical
+
 /-- Computed from the source: no call and no payment of `p` can come back to `p`. -/
 def neverItself (p : Core.Spec) : Bool := (asks p).all (fun a => (a.enters p).isEmpty) && (payments p).all fun x => (p.taken x.2).isEmpty
 

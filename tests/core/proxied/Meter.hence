@@ -15,8 +15,9 @@ contract Meter {
   external add(amount: uint256): uint256 {
     require caller == owner else "owner"
     require total + amount < 2^256 else Panic(17)
-    total += amount
-    return total + amount
+    let updated = total + amount
+    total = updated
+    return updated
   }
 
   external upgradeTo(to: address) {

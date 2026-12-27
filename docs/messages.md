@@ -334,8 +334,8 @@ A contract has at most 1,023 declarations.
 
 <!-- case:
   contract A {
--   «1024|event E%()|\n»
-+   «1023|event E%()|\n»
+-   «1024|state x%: UInt|\n»
++   «1023|state x%: UInt|\n»
   }
 -->
 
@@ -4235,7 +4235,8 @@ These messages end the command:
 | `… is a folder, and the source is one file` | The first argument is a source, and the second one a package |
 | `no such package: …` | `build` makes a package, and `verify` checks one that exists |
 | `… is a file, and a package is a folder` | The first argument is a source, and the second one a package |
-| `… exists` | `build` never overwrites. Choose a new path |
+| `… exists, and a build never overwrites anything. Choose a new folder, for example …` | A package is evidence, so the old one stays. Take the folder that the message names, or remove the old one yourself |
+| `examples exists here, and it stays as it is. Run the command in another folder for fresh ones` | `hence examples` never overwrites your copy, since you could have changed it |
 | `… exists now, although it did not when this build began. It stays as it is` | Another build was faster. Choose a new path |
 | `the package was built from a different source` | Even a space counts. Verify with the `source.hence` of the package, or build again |
 | `the package lacks …` | A file is missing. Copy the whole folder |

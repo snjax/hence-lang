@@ -164,6 +164,15 @@ class Command(unittest.TestCase):
             self.assertEqual("only the proof of that is missing. No example of such a call was found" in text, named)
             self.assertNotIn("False", text)
 
+    def test_an_example_and_the_open_proof(self):
+        """The same source with and without the option, see also Text."""
+        (self.folder / "Seats.hence").write_text("contract Seats {\n  state sold: UInt\n  invariant sold <= 500\n  external sell(n: UInt) {\n    require n <= 9\n    sold += n\n  }\n}\n")
+        short, long = (self.hence("build", "Seats.hence", "out/Seats", *more, code=3) for more in ((), ("--show-proof",)))
+        for text in short, long:
+            self.assertIn("    The call can break the invariant in line 3: sold <= 500\n    For example with\n", text)
+        self.assertEqual(["in the proof:" in x or "this is known" in x for x in (short, long)], [False, True])
+        self.assertTrue(short.endswith("--show-proof prints it in the words of Lean, and --json has all of it\n"), short)
+
     def test_a_constructor_that_searches(self):
         """The engine would follow the loop without an end, so the compiler refuses it and says what to do instead."""
         lines = ["contract Root {", "  state root: UInt", "  invariant root <= 2^64", "  constructor(a: UInt) {", "    require a <= 2^100",
@@ -580,8 +589,8 @@ contract Main extends Base {
                 (("explain", "imports.hence"), 'line 2: "latin.hence" is not a text in UTF-8', 3),
                 (("prove", "folder.hence"), 'line 1: "empty" is a folder', 3),
                 (("explain", "marked.hence"), "line 1: the file begins with a byte order mark", 3),
-                (("build", NAME, "empty"), "empty exists", 1),
-                (("build", NAME, "link"), "link exists", 1),
+                (("build", NAME, "empty"), "empty exists, and a build never overwrites anything. Choose a new folder, for example empty-2", 1),
+                (("build", NAME, "link"), "link exists, and a build never overwrites anything. Choose a new folder, for example link-2", 1),
                 (("verify", NAME, "old"), "made by Hence 0.1.0-alpha.3 or an older version", 3),
                 (("build", NAME, "out", "--clock", "257"), "up to 256", 2),
                 (("prove", NAME, "--package", "empty", "--clock", "31"), "from 32 on", 2),
@@ -652,7 +661,7 @@ contract Main extends Base {
             self.assertIn("--jobs is a number from 1 to 64", self.hence("build", NAME, self.folder / "out", f"--jobs={wrong}", code=2))
 
     def test_the_examples(self):
-        self.assertIn("File exists", self.hence("examples", code=1))
+        self.assertIn("hence: examples exists here, and it stays as it is. Run the command in another folder", self.hence("examples", code=1))
         self.assertEqual((self.folder / NAME).read_text(), COUNT)
         self.folder = self.folder / "new"
         self.folder.mkdir()
@@ -783,6 +792,21 @@ fs.promises.open = async (...x) => {{ fs.writeFileSync({json.dumps(str(self.fold
             with self.subTest(sign.name, writing=True):
                 self.assertEqual(self.stopped(lambda pid: os.kill(pid, sign), "--help"), (130, "", "hence: stopped\n"))
                 self.assertEqual([x.name for x in self.cache.iterdir()], [".install-other"])
+        # Then while the launcher is still busy with the start of tar, where a signal once ended it alone, and right after it has made the folder.
+        # Whether that moment is met does not depend on luck: the launcher stands still there, longer than this test needs to send the signal.
+        self.env["PATH"] = f"{self.folder / 'bin'}:{path}"
+        hold = f"fs.writeFileSync({json.dumps(str(self.folder / 'ready'))}, ''); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);"
+        tar.write_text('#!/bin/sh\ntouch "$4/part"; exec sleep 60\n')
+        for where, text in (("start", f"const cp = require('child_process'), of = cp.spawn; cp.spawn = (...x) => {{ const child = of(...x); {hold} return child; }};"),
+                            ("folder", f"const of = fs.mkdtempSync; fs.mkdtempSync = (...x) => {{ const made = of(...x); {hold} return made; }};")):
+            (self.folder / "held.cjs").write_text(f"const fs = require('fs'); {text}")
+            self.env["NODE_OPTIONS"] = f"--require={self.folder / 'held.cjs'}"
+            for sign in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+                for how in os.kill, os.killpg:
+                    with self.subTest(sign.name, where=where, how=how.__name__):
+                        self.assertEqual(self.stopped(lambda pid: how(pid, sign), "--help"), (130, "", "hence: stopped\n"))
+                        self.assertEqual([x.name for x in self.cache.iterdir()], [".install-other"])
+        self.env["PATH"] = path
         del self.env["NODE_OPTIONS"]
         self.hence("--help")
 
@@ -938,6 +962,21 @@ class Text(unittest.TestCase):
         said = "\n".join(core_explain.rejection(core.Rejected("condition", f"x < {big}", "f()", assumptions=[f"y : y < {big}"])))
         self.assertIn("    x < 2^256\n", said)
         self.assertIn("      y : y < 2^256", said)
+
+    def test_an_example_stands_without_the_open_proof(self):
+        """Numbers that break a rule are the answer. The words of Lean come only on request, and the message says how. Without numbers, or
+        without the name of a rule, they are all that the reader has."""
+        example = {"call": [("n", 2)], "state": [("sold", 0, 2)], "sampled": False}
+        rule = {"line": 3, "condition": "free + sold <= 500"}
+        row = dict(method="sell(uint256)", line=8, path="success 2.3", goal="word_1 + n ≤ 500", assumptions=["word_1 : Nat"])
+        values = lambda *found: {"unknown": [{"field": "b", "values": v} for v in found]}
+        for more, goal, facts in (({"example": example, "invariants": [rule]}, False, False), ({"example": example}, True, False), (values((0, 1)), False, False),
+                                  (values((0, 1), None), True, True), ({"example": None, "invariants": [rule]}, True, True), ({}, True, True)):
+            exc = core.Rejected("condition", "")
+            exc.open = [row | more]
+            short, long = ("\n".join(core_explain.rejection(exc, *proof)) for proof in ((False,), ()))
+            self.assertEqual((row["goal"] in short, "word_1 : Nat" in short, "--show-proof" in short), (goal, facts, not facts), more)
+            self.assertTrue(row["goal"] in long and "word_1 : Nat" in long and "--show-proof" not in long, more)
 
     def test_a_rejection_says_how_much_it_leaves_out(self):
         facts = [f"fact {i}" for i in range(20)]

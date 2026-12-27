@@ -15,6 +15,13 @@ contract Base {
   external add() { count += 1 }
 }
 
+// Code that exists already reads calldata in its own way.
+contract Loose { decodes short wide state n: UInt external set(k: UInt) { n = k } }
+contract Shorter { decodes wide answers short constructor state n: UInt constructor(k: UInt) { n = k } }
+contract Wider { decodes short constructor wide answers constructor() { } }
+contract Longer { decodes wide short constructor() { } }
+
+// Keep the contract with invariants last so that the source test checks those rules.
 contract Forms extends Base {
   function twice(n, m: UInt,) = 2 * (n + m)
   const LIMIT[Side] = [3, 4,]
@@ -54,9 +61,3 @@ contract Forms extends Base {
     Child.size as size(): uint64
   }
 }
-
-// Code that exists already reads calldata in its own way.
-contract Loose { decodes short wide state n: UInt external set(k: UInt) { n = k } }
-contract Shorter { decodes wide answers short constructor state n: UInt constructor(k: UInt) { n = k } }
-contract Wider { decodes short constructor wide answers constructor() { } }
-contract Longer { decodes wide short constructor() { } }

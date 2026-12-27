@@ -41,6 +41,9 @@ A rejection says little if the engine only cannot follow the changed code. With 
 other words in a computation, and a mutant counts only if the engine follows it and a chosen path is different. The last line
 says how many others were skipped, and why.
 
+The constructor writes some fields into the code. Each sequence runs the code that its own creation installs, and a mutant gets
+the same values at these places. A change of such a place would change nothing, so there is none.
+
 Half of the sequences start with the calls that the report names as an example of
 some method. All go on with random calls and with some like those that succeeded. Each example has to succeed here too.
 Other contracts are played by partners that answer with one word, fail, say
@@ -155,7 +158,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
 
     def reach(start, size):
         if size:
-            if start + size > 2**20:
+            # No transaction can pay for so much, but one can pay for a quarter of it, and then a change only costs gas.
+            if start + size > 2**22:
                 raise Fault("memory")
             memory.extend(bytes(max(0, (start + size + 31) // 32 * 32 - len(memory))))
 
@@ -443,6 +447,14 @@ def arguments(rng, inputs, people=PEOPLE, wild=False, number=number):
     return encoded(inputs, [value(kind) for kind in kinds(inputs)], rng if wild else None)
 
 
+def filled(code, fields):
+    """CODE with the bytes that a creation has written into it. FIELDS are pairs of a place and these bytes."""
+    out = bytearray(code)
+    for at, new in fields:
+        out[at:at + len(new)] = new
+    return bytes(out)
+
+
 def dirty(rng, words):
     """The words with one bit changed, often a high one, so that a value is outside of its type."""
     if len(words) < 32:
@@ -464,10 +476,11 @@ def surface(package):
 
 
 class Calls:
-    """Random histories of the original: every call with the state before it and the outcome. PEERS are the
-    packages of its certified callees. There are three contracts of each, and people call them too. LIBRARY is the code of
+    """Random histories of the original: every call with the state before it, the outcome and what the creation of this history
+    has written into the code. PLACES are the fields there, each with its first byte and its length, and CODE does not know
+    their values. An altered image runs with the same ones. PEERS are the packages of its certified callees. There are three contracts of each, and people call them too. LIBRARY is the code of
     its library."""
-    def __init__(self, package, creation, code, count, seed, report, peers=(), library=None, clock=None):
+    def __init__(self, package, creation, code, count, seed, report, peers=(), library=None, clock=None, places=()):
         first, methods = surface(package)
         rng, self.rows, self.passed = random.Random(seed), [], Counter({name: 0 for name, *_ in methods})
         self.births, self.code = [], code
@@ -534,22 +547,26 @@ class Calls:
                 storage = after | {(place, CODE): out}
             return storage
 
-        def visit(storage, time):
+        def visit(own, storage, time):
             """The storage after somebody has called a certified callee, for example to approve a payment."""
             place = rng.choice(list(crew))
             _, data, inputs = rng.choice(crew[place][3])
-            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients, number=rich), rng.choice(PEOPLE), 0, time, Play(main=code), me=place)[3]
+            after = execute(storage[place, CODE], storage, data + arguments(rng, inputs, clients, number=rich), rng.choice(PEOPLE), 0, time, Play(main=own), me=place)[3]
             return storage if after is None else after
 
         def install(x, args):
-            return execute(creation + args, world(), b"", x["sender"], x["value"], x["time"])
+            """The outcome of a creation, and what it writes into the code."""
+            result = execute(creation + args, world(), b"", x["sender"], x["value"], x["time"])
+            fields = tuple((at, result[1][at:at + n]) for at, n in places) if result[0] == "returned" else ()
+            assert result[0] != "returned" or result[1] == filled(code, fields), "the constructor installs something else"
+            return result, fields
 
-        def follow(storage, steps):
+        def follow(storage, fields, steps):
             """The state after the calls of an example."""
             for name, *call in steps:
-                result = execute(code, storage, *call)
+                result = execute(filled(code, fields), storage, *call)
                 assert result[0] == "returned", f"the example of {name} in the report fails here"
-                self.rows.append((name, storage, tuple(call), result))
+                self.rows.append((name, storage, tuple(call), result, fields))
                 self.passed[name] += 1
                 storage = result[3]
             return storage
@@ -575,7 +592,8 @@ class Calls:
             # The examples of Lean play the callees as partners, which these are not.
             told = []
         for made, steps in told:
-            follow(install(made, encoded(first, made["arguments"]))[3], steps)
+            state, fields = install(made, encoded(first, made["arguments"]))
+            follow(state[3], fields, steps)
         while len(self.rows) < count:
             made, steps = rng.choice(told) if told and rng.random() < 0.5 else (None, [])
             for _ in range(500):
@@ -583,21 +601,20 @@ class Calls:
                 if made and clock and rng.random() < 0.3:
                     # Later than in the example, where the calls that need no more than time still succeed.
                     time = starts[1]
-                state = (install(made, encoded(first, made["arguments"])) if made else
-                         install(dict(sender=PEOPLE[0], value=0, time=time), arguments(rng, first, people)))
+                state, fields = (install(made, encoded(first, made["arguments"])) if made else
+                                 install(dict(sender=PEOPLE[0], value=0, time=time), arguments(rng, first, people)))
                 if state[0] == "returned":
                     break
             else:
                 raise SystemExit("no random arguments suit the constructor")
-            assert state[1] == code, "the constructor installs something else"
-            storage = state[3]
+            own, storage = filled(code, fields), state[3]
             # A copy, since the state is also the recorded outcome of the last call.
-            storage = dict(follow(storage, steps[:-1]))
+            storage = dict(follow(storage, fields, steps[:-1]))
             storage[ETHER] += rng.choice([0, 10**6, 10**18])
             for _ in range(100 if crew else 25):
                 time += rng.choice([0, 0, 1, 100, 10**5])
                 for _ in range(rng.randrange(8) if crew else 0):
-                    storage = visit(storage, time)
+                    storage = visit(own, storage, time)
                 if steps and rng.random() < 0.4:
                     name, data, caller, value, play = similar(*rng.choice(list({step[0]: step for step in steps}.values())))
                 else:
@@ -608,8 +625,8 @@ class Calls:
                 elif rng.random() < 0.08:
                     data = data[:4] + dirty(rng, data[4:])
                 call = data, caller, value, time, play
-                result = execute(code, storage, *call)
-                self.rows.append((name, storage, call, result))
+                result = execute(own, storage, *call)
+                self.rows.append((name, storage, call, result, fields))
                 if result[0] == "returned":
                     self.passed[name] += 1
                     storage, steps = result[3], [*steps, (name, *call)]
@@ -620,9 +637,10 @@ class Calls:
         global REACHED
         self.rows, places = [row for row in self.rows if row[0] == method], set()
         try:
-            for _, storage, call, _ in self.rows:
-                REACHED = self.code, set(), heads if ends else ()
-                end = execute(self.code, storage, *call)[0]
+            for _, storage, call, _, fields in self.rows:
+                own = filled(self.code, fields)
+                REACHED = own, set(), heads if ends else ()
+                end = execute(own, storage, *call)[0]
                 if not ends or end in ends:
                     places |= REACHED[1]
             return places
@@ -631,8 +649,8 @@ class Calls:
 
     def differ(self, other, library=None):
         """The first call that tells another image from the original, or None. LIBRARY is another code of the library."""
-        for name, storage, call, result in self.rows:
-            found = execute(other, storage | {(LIBRARY, CODE): library} if library else storage, *call)
+        for name, storage, call, result, fields in self.rows:
+            found = execute(filled(other, fields), storage | {(LIBRARY, CODE): library} if library else storage, *call)
             if library and found[3]:
                 found[3][LIBRARY, CODE] = storage[LIBRARY, CODE]
             if found != result:
@@ -838,7 +856,7 @@ def run():
     with TemporaryDirectory(prefix="hence-mutants-") as tmp:
         package = Path(tmp) / "package"
         linked = [(path.resolve(), Path(tmp) / path.stem) for path in args.callee]
-        nothing = dict(example=None, methods=[])
+        nothing = dict(example=None, methods=[], storage={}, engraved={})
         # With --only there is no proof of the whole, and so no example in a report.
         with patch.object(core, "verify", lambda *_, **__: nothing) if args.only else nullcontext():
             for path, folder in linked:
@@ -849,11 +867,12 @@ def run():
             found, *_, example = core_tries.search([whole, *others]) or ({}, None)
             report = dict(example=example, methods=[dict(signature=name, example=x) for name, x in found.items()])
         creation, runtime, hints = whole.creation, whole.runtime, whole.hints
+        written = [(at, n) for _, at, n, _ in core.engraved(hints, len(runtime))]
         if args.library and not whole.library:
             raise SystemExit(f"{args.source.name} has no mathematics that a library could compute")
         calls = Calls(package, creation, runtime, args.calls, args.seed, report,
                       [folder for part, (_, folder) in zip(others, linked) if part.name in whole.peers and not args.only],
-                      whole.library and whole.library.runtime, args.clock)
+                      whole.library and whole.library.runtime, args.clock, written)
         print(json.dumps({"calls": len(calls.rows), "successful": calls.passed, "creations": calls.made}), flush=True)
         # A record that changes later could hide a difference or invent one. The original shows both.
         if calls.differ(runtime) or calls.born(creation):
@@ -877,6 +896,9 @@ def run():
         code = creation[:offset] if args.creation else runtime
         places = (inside(runtime, hints) if args.loops else around(runtime, hints) if args.joins else
                   {pc for pc, *_ in disassemble(code)})
+        if not args.creation and not inner:
+            # Whatever stands at the place of a field, the constructor overwrites it.
+            places -= {at - 1 for at, _ in written}
         if reached is not None:
             places &= reached
         if not places:

@@ -85,6 +85,7 @@ class Expected(World):
     def transact(self, sender, name, args, value, partners):
         self.begin(sender)
         self.at = {a: c for a, c in self.at.items() if isinstance(c, Contract)} | partners
+        self.ether |= {a: RICH for a, p in partners.items() if p.back and p.back[2]}
         self.call(sender, self.me, name, *args, value=value)
 
     def replace(self, sender, spec, place, data):

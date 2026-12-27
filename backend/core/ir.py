@@ -29,6 +29,13 @@ class IRError(ValueError):
     pass
 
 
+class TooLong(IRError):
+    """No form of the contract is short enough for the chain. The shortest one has so many `bytes`."""
+    def __init__(self, text, bytes):
+        super().__init__(text)
+        self.bytes = bytes
+
+
 @contextmanager
 def located(where):
     """Notes in an exception the method and line that were compiled, so that a mistake of this program can name them too."""

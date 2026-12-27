@@ -458,10 +458,16 @@
   "7 proved",
   "8 proved"
  ],
+ "tests/compiled/specs/projects/Pepe.hence": [
+  "17 proved"
+ ],
  "tests/compiled/specs/projects/WETH9.hence": [
   "10 proved",
   "11 proved",
   "12 proved"
+ ],
+ "tests/compiled/specs/solidity-0.5/Counter.hence": [
+  "5 proved"
  ],
  "tests/compiled/specs/solidity-0.5/Late.hence": [
   "6 proved"
@@ -469,6 +475,9 @@
  "tests/compiled/specs/solidity-0.5/Owned.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/compiled/specs/solidity-0.5/Plain.hence": [
+  "6 proved"
  ],
  "tests/compiled/specs/solidity-0.5/Roles.hence": [
   "9 proved"
@@ -482,6 +491,9 @@
  "tests/compiled/specs/solidity-0.5/Vault.hence": [
   "14 proved"
  ],
+ "tests/compiled/specs/solidity-0.8/Counter.hence": [
+  "5 proved"
+ ],
  "tests/compiled/specs/solidity-0.8/Grid.hence": [
   "10 proved"
  ],
@@ -491,6 +503,9 @@
  "tests/compiled/specs/solidity-0.8/Owned.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/compiled/specs/solidity-0.8/Plain.hence": [
+  "6 proved"
  ],
  "tests/compiled/specs/solidity-0.8/Roles.hence": [
   "9 proved"
@@ -520,12 +535,18 @@
  "tests/compiled/specs/vyper-0.2/Vault.hence": [
   "14 proved"
  ],
+ "tests/compiled/specs/vyper-0.4/Counter.hence": [
+  "5 proved"
+ ],
  "tests/compiled/specs/vyper-0.4/Late.hence": [
   "6 proved"
  ],
  "tests/compiled/specs/vyper-0.4/Owned.hence": [
   "7 proved",
   "8 proved"
+ ],
+ "tests/compiled/specs/vyper-0.4/Plain.hence": [
+  "6 proved"
  ],
  "tests/compiled/specs/vyper-0.4/Roles.hence": [
   "9 proved"
@@ -659,13 +680,26 @@
   "16 proved",
   "17 proved"
  ],
+ "tests/core/proxied/Clone.hence": [
+  "5 proved"
+ ],
+ "tests/core/proxied/Counter.hence": [
+  "6 proved"
+ ],
  "tests/core/refute/BadPool.hence": [
   "7 proved"
+ ],
+ "tests/core/refute/BalanceVault.hence": [
+  "14 proved"
  ],
  "tests/core/refute/Chest.hence": [
   "12 proved",
   "13 proved",
   "14 proved"
+ ],
+ "tests/core/refute/ExactDebt.hence": [
+  "24 proved",
+  "25 proved"
  ],
  "tests/core/refute/ExchangeEqualTokens.hence": [
   "31 proved",
@@ -676,6 +710,9 @@
  ],
  "tests/core/refute/FairPool.hence": [
   "7 proved"
+ ],
+ "tests/core/refute/GiftVault.hence": [
+  "14 proved"
  ],
  "tests/core/refute/GrossPool.hence": [
   "7 proved"
@@ -692,6 +729,9 @@
   "39 proved",
   "40 proved",
   "41 proved"
+ ],
+ "tests/core/refute/LockedVault.hence": [
+  "15 proved"
  ],
  "tests/core/refute/OpenVault.hence": [
   "8 proved"
@@ -710,6 +750,12 @@
   "49 open",
   "50 open",
   "51 open"
+ ],
+ "tests/core/refute/RoundedDebt.hence": [
+  "24 proved"
+ ],
+ "tests/core/refute/SafeVault.hence": [
+  "15 proved"
  ],
  "tests/core/refute/ThreePoolEqualTokens.hence": [
   "48 proved",
@@ -1363,6 +1409,9 @@
   "10 proved",
   "11 proved"
  ],
+ "tests/core/small/OpenShares.hence": [
+  "9 proved"
+ ],
  "tests/core/small/Opening.hence": [
   "12 proved"
  ],
@@ -1960,7 +2009,7 @@
   "16 proved"
  ],
  "tests/core/spec/forms/Forms.hence": [
-  "24 proved"
+  "33 proved"
  ],
  "tests/core/theorems/Apart.hence": [
   "7 proved"
@@ -1981,6 +2030,12 @@
  "tests/core/theorems/CurveProduct.hence": [
   "7 proved",
   "8 proved",
+  "9 proved"
+ ],
+ "tests/core/theorems/DebtMarket.hence": [
+  "5 proved"
+ ],
+ "tests/core/theorems/EtherJar.hence": [
   "9 proved"
  ],
  "tests/core/theorems/EtherVault.hence": [
@@ -2035,6 +2090,14 @@
  ],
  "tests/core/theorems/Quiet.hence": [
   "5 proved"
+ ],
+ "tests/core/theorems/Stakers.hence": [
+  "8 proved",
+  "9 proved"
+ ],
+ "tests/core/theorems/StakersRounded.hence": [
+  "8 proved",
+  "9 proved"
  ],
  "tests/core/theorems/Swapped.hence": [
   "7 proved"
@@ -2125,6 +2188,34 @@
  "tests/core/theorems/ordinary/LeakyBox.hence": [
   "14 proved"
  ],
+ "tests/core/theorems/ordinary/OneCoin.hence": [
+  "19 proved"
+ ],
+ "tests/core/theorems/ordinary/OneCoinRounded.hence": [
+  "19 proved"
+ ],
+ "tests/core/theorems/ordinary/Rewards.hence": [
+  "20 proved",
+  "21 proved"
+ ],
+ "tests/core/theorems/ordinary/RewardsMoved.hence": [
+  "20 proved",
+  "21 proved"
+ ],
+ "tests/core/theorems/ordinary/RewardsOpen.hence": [
+  "15 proved",
+  "16 proved"
+ ],
+ "tests/core/theorems/ordinary/RewardsRounded.hence": [
+  "20 proved",
+  "21 proved"
+ ],
+ "tests/core/theorems/ordinary/ShareBank.hence": [
+  "19 proved"
+ ],
+ "tests/core/theorems/ordinary/ShareBankPromise.hence": [
+  "19 proved"
+ ],
  "tests/core/theorems/ordinary/ShareMinter.hence": [
   "11 proved"
  ],
@@ -2154,6 +2245,10 @@
  ],
  "tests/core/theorems/words/OtherShare.hence": [
   "10 proved"
+ ],
+ "tests/core/theorems/words/OwnBooks.hence": [
+  "19 proved",
+  "20 open"
  ],
  "tests/core/theorems/words/Renamed.hence": [
   "12 proved"

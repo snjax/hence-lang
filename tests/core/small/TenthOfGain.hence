@@ -1,6 +1,6 @@
 // VERIFIED
-// Shares for a tenth of a gain. The price does not fall, since a tenth of the gain is at most the gain. Reduced by
-// core-keys from a market.
+// Shares for a tenth of a gain. The price does not fall, since a tenth of the gain is at most the gain. Reduced
+// from a market.
 contract TenthOfGain {
   state assets, shares: uint256
   invariant nondecreasing((assets + 1) / (shares + 1))

@@ -1,0 +1,35 @@
+interface Currency {
+  view balanceOf(who: address): UInt
+  transferFrom(owner: address, recipient: address, n: UInt): bool
+  transfer(recipient: address, n: UInt): bool
+}
+
+contract BalanceVault {
+  endpoint Coin using Currency
+  state asset: Coin
+  relation unitsOf(address): UInt
+  state issued: UInt
+
+  constructor(coin: Coin) { asset = coin }
+  invariant issued == sum(unitsOf)
+
+  external deposit(coins: UInt) {
+    let cash = call asset.balanceOf(self)
+    let units = if issued == 0 then coins else coins * issued / cash
+    require units > 0
+    unitsOf(caller) += units
+    issued += units
+    receive coins of asset
+    return units
+  }
+
+  external redeem(units: UInt) {
+    require units > 0
+    let cash = call asset.balanceOf(self)
+    let payout = units * cash / issued
+    issued -= units
+    unitsOf(caller) -= units
+    pay payout of asset
+    return payout
+  }
+}

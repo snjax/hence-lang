@@ -94,11 +94,10 @@ RESULTS = "theorems"
 KEEP = "theorems"   # in the cache of the user
 TAKEN = "Hence", "Lean", "Init", "Std", "Lake"   # a file of the project never stands for one of these
 TOGETHER = "about the specifications only: it speaks about several contracts in one history, and that deployed contracts have such a history is not proved"
-UNDISTURBED = ("nobody calls one of these contracts while it waits for an answer, neither another one of them nor itself. A common history has no such "
-               "call, and on the chain the views of the contract can answer then")
 CERTIFICATE = "hence_certificate"   # the module of a package, which no file of a user can import
 ALONE = ("This is about the specification only. It says something about a contract once its package is verified too, so give the package with "
          "--package.")
+UNBOUND = "The package supplied does not establish these results for deployed code. They apply only to the specifications."
 DEPLOYED = ("For the bytecode, a life in these theorems is what has happened to a contract with this creation code: its creation and its calls, "
             "without those that failed or that a caller has undone. A call that came in while the contract was waiting for another one stands "
             "inside the call that was waiting. Callers, payments, block times, arguments, results, events, the answers of other contracts and "
@@ -546,7 +545,7 @@ def declared(text):
 
 def bare(x, name, line, **more):
     """The row of a theorem that Lean does not know."""
-    return dict(name=name, file=shown(x.path), line=line, status="open", together=False, doc=None, statement="", about=[], errors=[], uses=[], waits=[], ready=None, granted=[],
+    return dict(name=name, file=shown(x.path), line=line, status="open", together=False, doc=None, statement="", about=[], errors=[], uses=[], waits=[], ready=None, granted=[], keeps=[],
                 axioms=[], native=[], solvers=[], packages=[], broken=[], conditions=[], accepted=False, sources=[], beside=[], search={}) | more
 
 
@@ -772,6 +771,11 @@ SLOW = "this search ran interpreted and tried fewer histories than compiled tact
 PARTS = "HenceSure"     # the modules about one source, which no file of a user imports
 
 
+def identity(source):
+    """What tells two sources apart: the text, and which contract of it is meant."""
+    return core.digest(json.dumps([source["contract"], source["text"]]).encode())
+
+
 def sure(project, name, text, version, prove, seconds, jobs):
     """Do the histories over a source leave a call out that the code would do? They have no call that breaks an invariant, and none at a
     place to which the source gives no meaning. The engine shows for each entry that it keeps the invariants, and joins this to one
@@ -780,14 +784,14 @@ def sure(project, name, text, version, prove, seconds, jobs):
     This reads the text that the audit has seen, and no file of the user takes part. What Lean has compiled is kept, since theorems
     change more often than sources. A file of the user could have written there too, so the theorem counts only after the same audit as
     those of the user, and `version` comes from the audit. The other records can only make the report say less."""
-    digest = core.digest(text.encode())
+    digest = identity({"contract": name, "text": text})
     folder = project.keep / "sure" / core.digest(json.dumps([engine([KEPT, SEARCH]), digest, "version"]).encode())[:16]
     folder.mkdir(parents=True, exist_ok=True)
     try:
         old = json.loads((folder / "record.json").read_text())
     except (OSError, ValueError):
         old = {"entries": None, "rows": {}, "joined": None, "seconds": 0, "broken": None}
-    row = {"contract": name, "sourceSha256": digest}
+    row = {"contract": name, "sourceSha256": core.digest(text.encode())}
 
     def save():
         (folder / "record.json").write_text(json.dumps(old))
@@ -810,7 +814,7 @@ def sure(project, name, text, version, prove, seconds, jobs):
         (folder / "Source.hence").write_text(text)
         # The proofs need the specification that `hence_import` writes out. Of one that is still to be parsed the kernel would run the parser.
         with step(f"reading {name}"):
-            found, why = ran("Source", f"import {KEPT}", 'hence_import C from "Source.hence"',
+            found, why = ran("Source", f"import {KEPT}", f'hence_import {name} as C from "Source.hence"',
                              'run_cmd Lean.logInfo m!"hence-entries {(Lean.toJson ((Hence.Core.Spec.allEntries C.spec).map fun (x,_,m) => (x,(toString (repr m.body)).length))).compress}"')
         if why:
             return row | {"invariants": "open", "open": [], "unclear": [], "late": [], "why": [f"{the_limit()} was reached" if why is LATE else why]}
@@ -888,7 +892,7 @@ def sure(project, name, text, version, prove, seconds, jobs):
             found, why = ran("Search", f"import {PARTS}_Source", f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}",
                              f"set_option hence.refute.jobs {hunters(jobs)}", "hence_invariants C.spec")
         if not why and (x := next(iter(said(found, "searched")), None)) and "why" not in x:
-            old |= {"seconds": seconds, "broken": x["invariant"] | {"text": x["text"]} if "invariant" in x else None}
+            old |= {"seconds": seconds, "restriction": x.get("restriction"), "broken": x["invariant"] | {"text": x["text"]} if "invariant" in x else None}
             save()
     if old["broken"]:
         return row | {"invariants": "broken", "counterexample": old["broken"]}
@@ -901,7 +905,8 @@ def sure(project, name, text, version, prove, seconds, jobs):
     unclear = [x for x in joined.get("unclear", []) if x["entry"] in free or not joined.get("missing") and (not meets or x["entry"].partition("(")[0] == meets[1])]
     return row | {"invariants": "open", "open": [x for y in rows if y["entry"] not in free for x in y.get("open", [])], "unclear": unclear, "late": late,
                   "why": [f"{y['entry']}: {y['why']}" for y in rows if "why" in y] + ([joined["why"]] if "why" in joined and not unclear else []) +
-                         ["an invariant with nondecreasing can have no value"] * (joined.get("even") is False)}
+                         ["an invariant with nondecreasing can have no value"] * (joined.get("even") is False) +
+                         ([old["restriction"]] if old.get("restriction") else [])}
 
 
 def other_code(x, version, place):
@@ -999,6 +1004,19 @@ def emptied(project, module, names):
     return {name: {"empty": x["empty"]} for name, x in zip(names, said or ()) if x.get("empty")}
 
 
+def stopped(project, module):
+    """The methods at which the proof of a theorem has stopped, as its tactic names them. If the theorem is false, its counterexample probably ends
+    in one of them, so the search tries that first. This only decides where it looks."""
+    x = project.modules[module]
+    rows = sorted((r["line"], r["name"]) for m in placed(project) if m["module"] == module for r in m["rows"])
+    found = {}
+    for m in x.messages:
+        above = [name for line, name in rows if line <= m["pos"]["line"]]
+        if m["severity"] == "error" and above:
+            found.setdefault(above[-1], []).extend(re.findall(r"^([A-Za-z_]\w*): could not show", core.plain(m["data"]), re.M))
+    return {name: " ".join(dict.fromkeys(methods)) for name, methods in found.items() if methods}
+
+
 def creations(packages):
     """The creations that the reports of these packages show, for the search to begin with. It plays them itself, so nothing rests on them."""
     out = []
@@ -1015,11 +1033,16 @@ def creations(packages):
 
 def searched(project, module, rows, seconds, jobs, known, begin=""):
     """The modules with the refutations for one file, and what was said about each theorem."""
+    ends = stopped(project, module)
+
     def asked(rows):
         """The text of a search for these theorems, the name of its module, and the theorems in their order."""
         parts = [(command, names) for command, wanted in (("hence_refute", True), ("hence_meets", False)) if (names := [name for is_open, name in rows if is_open is wanted])]
         about = "\n".join([f"import {module}", f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}", f"set_option hence.refute.jobs {jobs}",
-                           *([f'set_option hence.refute.creations "{begin}"'] if begin else []), *[f"{command} " + ", ".join(map(core.quote, names)) for command, names in parts], ""])
+                           *([f'set_option hence.refute.creations "{begin}"'] if begin else []),
+                           *[f"set_option hence.refute.ends {core.quote(ends[name])} in\nhence_refute {core.quote(name)}" if name in ends else f"hence_refute {core.quote(name)}"
+                             for command, names in parts if command == "hence_refute" for name in names],
+                           *["hence_meets " + ", ".join(map(core.quote, names)) for command, names in parts if command == "hence_meets"], ""])
         own = f"hence_refuted_{core.digest(json.dumps([engine([SEARCH]), about, project.modules[module].key]).encode())[:16]}"
         return about, own, parts, [name for _, names in parts for name in names]
     known = {name: x for name, x in known.items() if (True, name) in rows}
@@ -1073,9 +1096,9 @@ def audited(folders, *args):
         return None, None, short or (err or out).strip()[-2000:] or f"exit code {code}"
     rows, read = [], {}
     for part in json.loads(out.splitlines()[-1]):
-        behind = {r["spec"]: r | ({"sha": core.digest(r["text"].encode())} if "text" in r else {}) for r in part["sources"]}
+        behind = {r["spec"]: r | ({"sha": identity(r), "sourceSha256": core.digest(r["text"].encode())} if "text" in r else {}) for r in part["sources"]}
         read |= {r["sha"]: r for r in behind.values() if "sha" in r}
-        rows += [r | {"about": [dict(spec=n, sourceSha256=behind[n].get("sha")) for n in r["about"]], "read": behind} for r in part["theorems"]]
+        rows += [r | {"about": [dict(spec=n, contract=behind[n].get("contract"), sourceSha256=behind[n].get("sourceSha256")) for n in r["about"]], "read": behind} for r in part["theorems"]]
     return rows, read, None
 
 
@@ -1193,11 +1216,38 @@ def its_own_calls(x):
     return [dict(about="gain", says=f"{name} does not call itself here, because the caller of such a call is the contract, and a premise about all callers can leave it out. h.others = [] does not", places=list(at)) for name, at in found.items()] or None
 
 
+def its_own_views(x):
+    """In a common history no contract is its own caller. On the chain a contract that waits for a view of its own gets the answer."""
+    if x.r["mirrored"] is None:
+        return None
+    found = {}
+    for y in x.r["mirrored"]:
+        name = x.contract(y["spec"])
+        found.setdefault(name, {})[f"{name}.{y['within']} calls {y['method']}, {x.at(y['spec'])(y['line'])}"] = None
+    return [dict(about="views", says=f"{name} never asks a view of its own. On the chain the view answers, and no history has such a call", places=list(at),
+                 helps="The search for a history that breaks a theorem plays no such call either") for name, at in found.items()] or CONFIRMED
+
+
+def nobody_meanwhile(x):
+    """No history of several contracts has a call that comes in while one of them waits. A lock gives that, and so do the sources if nobody whom the
+    contract asks can call it back. Otherwise it is a condition for each such contract."""
+    found = []
+    for y in x.r["unlocked"]:
+        if y["never"] is True:
+            continue
+        name = x.contract(y["spec"])
+        back = [f"{name}.{z['within']} asks {x.contract(z['asked'])} for {z['method']}, {x.at(y['spec'])(z['line'])}, and {x.contract(z['by'])} can call {z['into']} of {name} before the answer. "
+                "The theorem says nothing about histories in which it does" for z in y["back"]]
+        found.append(dict(about="waiting", says=f"nobody calls {name} while it waits for another contract to answer: no user, no other contract of this history and not {name} itself, not even for a view", places=back,
+                          helps=f"A lock in {name} makes sure of it. So does a premise such as h.pool.start.coin = h.coin.me for every contract that {name} asks, if none of them asks anybody"))
+    return found or CONFIRMED
+
+
 def its_source(x, name):
     source = x.r["read"][name]
     if source["compared"] is False:
         return [fault(x.r, f"the source of {x.contract(name)} could not be imported again, so nobody knows whether the words of this theorem are those of its text")]
-    return CONFIRMED if source["compared"] is True and source["sha"] == core.digest(source["text"].encode()) else None
+    return CONFIRMED if source["compared"] is True and source["sha"] == identity(source) else None
 
 
 def carried(x, name):
@@ -1241,6 +1291,8 @@ CHECKS = [
     ("the report names what it takes for granted", always, its_assumptions),
     ("h.gain misses nothing here", lambda x: x.r["spoken"] != 0 or x.r["gains"] != 0 or x.r["gaps"] != [], its_gains),
     ("no premise about all callers leaves out a call of the contract to itself", always, its_own_calls),
+    ("a common history has every call of its contracts to their own views", always, its_own_views),
+    ("nobody calls a contract of this history while it waits", lambda x: x.r["together"] is not False, nobody_meanwhile),
 ]
 EACH = [
     ("the source of {} is the text that was read", its_source),
@@ -1277,9 +1329,10 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         against, tried_ = search(project, seconds, hunters(jobs), creations(packages))
         found, late = [], any(x.late for x in project.order)
         files = {(x.name, row["name"]): x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
+        subjects = {(x.name, row["name"]): row["contract"] for x in project.order for row in read(x.messages)}
         if packages:
             with grace():
-                known = {name: json.loads(core.specification(file.resolve())) for name, file in files.items()}
+                known = {name: json.loads(core.specification(file.resolve(), f"--contract={subjects[name]}")) for name, file in files.items()}
         # Only now, when no file of the user runs any more.
         with TemporaryDirectory(prefix="hence-theorem-") as own:
             if packages:
@@ -1329,7 +1382,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                     # Where an answer is missing, no source is looked at, and `judged` says so.
                     for spec in named(r) if {"about", "named"} <= r.keys() else ():
                         if "sha" in (source := r["read"].get(spec, {})) and (r["name"], r["module"], spec) not in carried:
-                            name, prove = needs.get(source["sha"], (spec.removesuffix(".spec"), False))
+                            name, prove = needs.get(source["sha"], (source["contract"], False))
                             needs[source["sha"]] = name, prove or not r.get("open")
             kept_ = {digest: x for digest, (name, prove) in needs.items() if (x := sure(project, name, texts[digest]["text"], texts[digest].get("version") or {}, prove, seconds, jobs))}
     rows, spoken = [], set()
@@ -1352,7 +1405,16 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
     lost = [dict(module=x.name, name=name, line=line, last=command(x.text.splitlines(), line)[1]) for x in project.results if not x.late for name, line in declared(x.text)]
     # Every theorem of the text has its row. If the audit has none, that is said.
     lost = [r for r in lost if not any(inside(r, y) for y in theorems)]
-    loose = [public(p) for p in errors if "follows" not in p and not any(inside(p, r) for r in [*theorems, *lost])]
+    outside = [p for p in errors if "follows" not in p and not any(inside(p, r) for r in [*theorems, *lost])]
+    loose = [public(p) for p in outside]
+
+    def unsure(r):
+        """An error outside of every theorem, in the file of this one or in a file that it imports. A name can stand for something else after it."""
+        found = next((p for name in sorted(reached(project, r["module"]), key=lambda x: x != r["module"]) for p in outside if p["module"] == name), None)
+        if not found:
+            return []
+        place = f"{'' if found['module'] == r['module'] else shown(project.modules[found['module']].path) + ', '}line {found['line']}"
+        return [dict(line=r["line"], message=f"repair {place} first. After an error a name can stand for something else")]
 
     def faults_in(r):
         faults = [p for p in errors if inside(p, r)]
@@ -1386,21 +1448,26 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
         # A theorem whose premises never hold together is proved and says nothing.
         empty = status == "proved" and tried.get("empty") or None
         status = "error" if empty else status
+        blocked = unsure(r) if status in ("proved", "assumed") else []
+        if blocked:
+            status, faults = "error", faults + blocked
         tried = {"why": UNCLEAR} if mistaken else tried
         if "text" in tried:
             tried = tried | {"text": told(line_places(project, module), tried["text"], tried["contract"])}
-        granted = r["granted"] + [UNDISTURBED] * bool(r["common"]) + [f"every answer to {a['method']} fulfils {a['name']}: {a['condition']}" for y in x.sources for a in r["read"][y].get("assumes") or ()]
+        granted = r["granted"] + [f"every answer to {a['method']} fulfils {a['name']}: {a['condition']}" for y in x.sources for a in r["read"][y].get("assumes") or ()]
         row = dict(name=r["name"], file=shown(module.path), line=r["line"], status=status, together=r["together"], doc=r["doc"] and r["doc"].strip(), statement=r["statement"], full=r["full"], by=r["by"],
                    about=r["about"], errors=[public(p) for p in faults], uses=uses,
                    waits=[dict(name=w["name"], file=shown(project.modules[w["module"]].path), line=places[w["module"], w["name"]]["line"])
                           for w in r["waits"] if (w["module"], w["name"]) in places],
-                   ready=r["ready"], granted=granted, axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[],
+                   ready=r["ready"], granted=granted, keeps=r["keeps"], axioms=r["axioms"], native=r["native"], solvers=r["solvers"], packages=[],
                    broken=[] if mistaken else [x["contract"] for x in broken], conditions=[], accepted=False, beside=[])
         # Two sources of a project can have a contract of the same name, for example an old copy, so the file stands beside it.
-        row["sources"] = [dict(contract=contract_of(project, r["module"], spec), file=(path := file_of(r, spec)) and shown(path.resolve()), named=spec in r["named"]) for spec in x.sources]
+        row["sources"] = [dict(contract=contract_of(project, r["module"], spec), file=(path := file_of(r, spec)) and shown(path.resolve()), named=spec in r["named"], label=spec.removesuffix(".spec")) for spec in x.sources]
         names = " and ".join(dict.fromkeys(contract_of(project, r["module"], x["spec"]) for x in r["about"]))
         if empty:
             row["empty"] = EMPTY[empty].format(names)
+        elif blocked:
+            row["unsure"] = "there is an error outside of the theorems, so nothing is proved"
         if status == "false":
             row["counterexample"] = tried.get("counterexample", {}) | {"text": tried.get("text", ""), "needs": tried.get("needs", "")}
         if status == "proved":
@@ -1473,21 +1540,22 @@ def condition(begins, x):
         yield f"    {x['helps']}"
 
 
-def show(rows, loose, contracts=()):
+def show(rows, loose, contracts=(), supplied=False):
     """The lines of the report. Names, comments and paths come from the files, so each line passes here, and none of them can make another one."""
-    return map(visible, report_lines(rows, loose, contracts))
+    return map(visible, report_lines(rows, loose, contracts, supplied))
 
 
-def report_lines(rows, loose, contracts):
+def report_lines(rows, loose, contracts, supplied):
     # An import that has failed is the reason for much of what follows.
     for p in loose:
         first, *more = p["message"].splitlines() or [""]
         yield f"{p['file']}, line {p['line']}: {first}"
         yield from more
+    listed_fields = set()
     for r in rows:
         # Nobody should read only this line and believe more than is known.
         says = {"assumed": "rests on an axiom, so it is not proved", "conditional": f"proved only under the conditions below{', which --accept takes' if r['accepted'] else ''}",
-                "error": f"a call breaks an invariant of {' and '.join(r['broken'])}, so nothing is proved" if r["broken"] else r.get("empty") or "its statement has an error, so nothing was checked"}.get(r["status"], r["status"])
+                "error": f"a call breaks an invariant of {' and '.join(r['broken'])}, so nothing is proved" if r["broken"] else r.get("empty") or r.get("unsure") or "its statement has an error, so nothing was checked"}.get(r["status"], r["status"])
         yield f"{r['name']}: {says}, {r['file']}, line {r['line']}"
         for x in r["conditions"]:
             yield from condition("ACCEPTED" if r["accepted"] else "ONLY IF", x)
@@ -1502,9 +1570,10 @@ def report_lines(rows, loose, contracts):
         if r.get("by", "theorem") != "theorem":
             yield "  A command has made this theorem. It does not stand in the text" if r["by"] == "command" else "  It belongs to a declaration of another kind, such as an instance or a definition"
         for x in r["sources"] if clear else ():
-            yield f"  {'speaks about' if x['named'] else 'its proof uses'} {x['contract']}{', ' * bool(x['file'])}{x['file'] or ''}"
+            yield f"  {'speaks about' if x['named'] else 'its proof uses'} {x['contract']}{f' (here {x["label"]})' * (x['label'] != x['contract'])}{', ' * bool(x['file'])}{x['file'] or ''}"
         yield from (f"  its words include {x['name']}, a {'theorem' if x['says'] else 'definition'} of this project{' and not ' * bool(x['like'])}{x['like'] or ''}, {x['file']}" + (f", line {x['line']}" if x["line"] else "") + (f". It says: {' '.join(x['says'].split())}" if x["says"] else "") for x in r["uses"])
         yield from (f"  takes for granted: {x}" for x in r["granted"])
+        yield from (f"  the proof keeps this in every history: {x}" for x in r["keeps"])
         for p in r["errors"]:
             first, *more = p["message"].splitlines()
             yield f"  line {p['line']}: {first}"
@@ -1544,7 +1613,15 @@ def report_lines(rows, loose, contracts):
             if x["holds"]:
                 yield f"  proved for the bytecode in {x['package']}"
                 yield f"    creation code SHA-256 {x['creationSha256']}"
-                yield f"    runtime code  SHA-256 {x['runtimeSha256']}"
+                fields = x.get("engraved")
+                label = "runtime.hex" if fields else "runtime code"
+                yield f"    {label}  SHA-256 {x['runtimeSha256']}"
+                if fields and x["package"] not in listed_fields:
+                    listed_fields.add(x["package"])
+                    for loc in fields["places"]:
+                        lo = loc["start"]
+                        keys = "".join(f"[{k}]" for k in loc.get("keys", []))
+                        yield f"    {loc['contract']}.{loc['field']}{keys} occupies bytes [{lo}, {lo + loc['length']})"
                 for y in x["callees"]:
                     yield f"    together with {y['contract']}, creation code SHA-256 {y['creationSha256']}"
                 for y in x["premises"]:
@@ -1557,7 +1634,7 @@ def report_lines(rows, loose, contracts):
         if r["status"] in ("proved", "conditional"):
             yield f"  the theorem {resting(r)}"
     # Whether histories leave something out means nothing where nobody has seen one.
-    seen = {y["sourceSha256"] for r in rows if r["status"] == "false" or r.get("premises", {}).get("met") for y in r["about"]}
+    seen = {(y["contract"], y["sourceSha256"]) for r in rows if r["status"] == "false" or r.get("premises", {}).get("met") for y in r["about"]}
     for x in contracts:
         same = [y["contract"] for y in contracts].count(x["contract"]) > 1
         what = x["contract"] + f", {' and '.join(x['files'])}" * (same and bool(x.get("files")))
@@ -1565,24 +1642,26 @@ def report_lines(rows, loose, contracts):
             yield ""
             yield f"{what}: these calls break an invariant of the source, so repair the source first. {NOT_KEPT}"
             yield from (f"  {y}" for y in x["counterexample"]["text"].splitlines())
-        elif x["invariants"] == "shown" and x["sourceSha256"] in seen:
+        elif x["invariants"] == "shown" and (x["contract"], x["sourceSha256"]) in seen:
             yield f"{what}: the engine has shown that every call keeps the invariants, so the histories leave none out{f' before {x["replaced"]["method"]} replaces the code' if x.get('replaced') else ''}. This {resting(x)}"
-    if rows and (last := limits(rows)):
+    ready = {r["ready"]["name"]: r["ready"]["says"] for r in rows if r["ready"]}
+    last = limits(rows, supplied) if rows else []
+    if ready or last:
         yield ""
-        for x, says in {r["ready"]["name"]: r["ready"]["says"] for r in rows if r["ready"]}.items():
-            yield f"{x} means: {' '.join(says.split())}"
+        yield from (f"{x} means: {' '.join(says.split())}" for x, says in ready.items())
         yield from last
 
 
-def limits(rows):
+def limits(rows, supplied=False):
     """What the reader has to know about all of these theorems."""
     reached = [x for r in rows for x in r["packages"] if x["holds"]]
     if not reached:
-        # A package adds nothing to a theorem about several contracts, and its row says why.
-        return [ALONE] if any(not r["together"] for r in rows) else []
+        supplied = supplied or any(r["packages"] or r.get("beside") for r in rows)
+        return [UNBOUND if supplied else ALONE] if any(not r["together"] for r in rows) else []
     clocks = {x["clock"] for x in reached} - {None}
     return [DEPLOYED, *[core_property.TIMED.format(n) for n in sorted(clocks)], *[ASSUMED] * any(x["premises"] for x in reached),
-            *dict.fromkeys(y["condition"] for x in reached for y in x["deployment"])]
+            *dict.fromkeys(y["condition"] for x in reached for y in x["deployment"]),
+            *dict.fromkeys(x["engraved"]["meaning"] for x in reached if x.get("engraved"))]
 
 
 def main(argv=None, command=None):
@@ -1657,9 +1736,9 @@ def main(argv=None, command=None):
     status = "open" if worst == "assumed" or not reached and worst in ("conditional", "accepted") else worst
     if args.json:
         say(as_json({"schema": "hence.core.theorems.v1", "status": status, "theorems": rows, "errors": loose, "contracts": contracts,
-                          "tactics": "compiled" if core.compiled else "interpreted", "time": {"minutes": minutes, "over": core.core_stop.late}, "limits": " ".join(limits(rows))}, indent=1))
+                          "tactics": "compiled" if core.compiled else "interpreted", "time": {"minutes": minutes, "over": core.core_stop.late}, "limits": " ".join(limits(rows, args.package))}, indent=1))
     else:
-        say("\n".join(show(rows, loose, contracts)) or "there is no theorem in these files")
+        say("\n".join(show(rows, loose, contracts, args.package)) or "there is no theorem in these files")
         if core.core_stop.late:
             say(f"\nT{the_limit()[1:]} was reached. What was finished is kept, and the same command goes on from there. --minutes N gives it more time" +
                   ". A file of Lean that was not finished starts again from its beginning, so more time is what it needs, or its theorems in several files" * any("late" in r for r in rows))

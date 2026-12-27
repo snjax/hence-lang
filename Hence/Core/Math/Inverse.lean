@@ -83,7 +83,7 @@ theorem high_pos {n r : Nat} (lt : n % m < r) (le : r ≤ n) : 1 ≤ n/m := by
   rw [z] at e; omega
 
 /-- The code may have reduced the high word by the divisor before. The bits that count do not change. -/
-theorem high_reduced {n r : Nat} (hr : r = n % d) (hd : d % p = 0) (le : r ≤ n % m) :
+theorem high_reduced {n r : Nat} (_ : r = n % d) (hd : d % p = 0) (le : r ≤ n % m) :
     n/m % d % p = (n-r)/m % p := by
   rw [high le,Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero hd)]
 

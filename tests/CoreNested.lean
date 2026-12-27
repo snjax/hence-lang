@@ -96,25 +96,22 @@ def nested : Two where
   created := by decide
   turns := by
     let me : Two.Who → Nat := fun | .front => 1 | .store => 2
-    have first : Spec.Turns Two.specs me [1,2] [Two.Who.front] (both 0 0) [(Two.Who.store,inner)] (both 0 5) := by
-      refine .cons (them := [1,2]) (busy := [Two.Who.front]) (me := me) (inner := []) Two.Who.store inner (by decide) inner_fits (fun _ => ⟨Two.Who.front,rfl,rfl⟩) (.nil _) nofun (by simp [Spec.Matched,inner]) ?_
+    have first : Spec.Turns Two.specs me [1,2] [Two.Who.front] (both 0 0) [(Two.Who.store,inner)] [(Two.Who.store,inner)] (both 0 5) := by
+      refine .cons (them := [1,2]) (busy := [Two.Who.front]) (me := me) (inner := []) Two.Who.store inner (fun twice => (twice (by decide)).elim) inner_fits rfl (fun _ => ⟨Two.Who.front,rfl,rfl⟩) (.nil _) nofun (by simpa [Spec.Matched,inner] using Spec.Paired.nil) ?_
       have : (fun j => if j = Two.Who.store then inner.result.state else both 0 0 j) = both 0 5 := by funext j; cases j <;> rfl
       rw [this]; exact .nil _
-    have all : Spec.Turns Two.specs me [1,2] [] (both 0 0) [(Two.Who.store,inner),(Two.Who.front,outer)] (both 0 5) := by
-      refine .cons (them := [1,2]) (busy := []) (me := me) (inner := [(Two.Who.store,inner)]) Two.Who.front outer nofun outer_fits (by decide) first (by simp [inner,outer]) ?_ ?_
+    have all : Spec.Turns Two.specs me [1,2] [] (both 0 0) [(Two.Who.store,inner),(Two.Who.front,outer)] [(Two.Who.front,outer)] (both 0 5) := by
+      refine .cons (them := [1,2]) (busy := []) (me := me) (inner := [(Two.Who.store,inner)]) Two.Who.front outer (fun twice => (twice (by decide)).elim) outer_fits rfl (by decide) first (by simp [inner,outer]) ?_ ?_
       · have called : (Spec.Request.call 2 0 adds [5] .abi).seen Counter.spec = .method "add(uint256)" [5] := by native_decide
-        refine ⟨by simp [outer,inner,asks,me,Spec.Request.to],?_⟩
-        simp only [outer,inner,asks,me,Spec.Request.to]
-        intro q m
-        simp at m
-        subst m
-        exact ⟨rfl,rfl,called,rfl⟩
+        have both_ : Spec.Paired Two.specs [asks] [(Two.Who.store,inner)] := .call ⟨rfl,rfl,called,rfl⟩ .nil
+        simpa [Spec.Matched,outer,inner,asks,me,Spec.Request.to] using both_
       · have : (fun j => if j = Two.Who.front then outer.result.state else both 0 5 j) = both 0 5 := by funext j; cases j <;> rfl
         rw [this]; exact .nil _
     have e : (fun i => ((match i with | .front => ⟨frontLife,rfl⟩ | .store => ⟨counterLife,rfl⟩ : {l : Spec.Life (Two.specs i) // l.calls = []})).1.me) = me := by
       funext i; cases i <;> rfl
     have f : (fun i => ((match i with | .front => ⟨frontLife,rfl⟩ | .store => ⟨counterLife,rfl⟩ : {l : Spec.Life (Two.specs i) // l.calls = []})).1.first.state) = both 0 0 := by
       funext i; cases i <;> rfl
+    refine ⟨[(.front,outer)],?_⟩
     first | (rw [e,f]; exact all) | (simp only [e,f]; exact all)
 
 /-- Each contract has its own part of it, and the caller of `store` is `front`. -/

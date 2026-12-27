@@ -30,7 +30,7 @@ def spoken (p : Core.Spec) : List String :=
 
 /-- A source with everything that it imports, as one text. The first message tells the program which files it has to compare
 before it uses the compiled file again, and the second in which file a line of this text stands. An editor shows neither. -/
-def source (name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.Spec) := do
+def source (contract name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.Spec) := do
   let given := hence.folder.get (← getOptions)
   let own := (System.FilePath.mk (← getFileName)).parent.getD "."
   let folder : System.FilePath := if given.isEmpty then own else given
@@ -43,7 +43,20 @@ def source (name : Ident) (file : TSyntax `str) : CommandElabM (String × Core.S
   -- the names count from the folder of the source, and here they count from that of the file
   let away := Spec.Import.resolve file.getString
   let row := Json.mkObj [("name",toString ((← getCurrNamespace) ++ name.getId)),("file",file.getString),("files",toJson (files.map (away ·.name)))]
-  match Spec.Import.parseFiles files with
+  let wanted := contract.getId.toString (escape := false)
+  -- The name picks the contract. The last one of a file is only what `hence build` takes.
+  if let .ok all := Spec.Import.contracts files then
+    let main := (files.head?.map (·.name)).getD ""
+    let own := (all.filter (·.2 == main)).map (·.1)
+    unless own.contains wanted do
+      let others := match all.find? (·.1 == wanted) with
+        | some (_,f) => s!". {wanted} stands in {away f}, so import it from there"
+        | none => match own with
+          | [] => ""
+          | n :: _ => s!". To call one of them {wanted} here, write for example: hence_import {n} as {wanted} from \"{file.getString}\""
+      let has := match own with | [] => "It has no contract at all" | [n] => s!"It has only {n}" | ns => s!"It has {", ".intercalate ns}"
+      throwErrorAt contract "{file.getString} has no contract {wanted}. {has}{others}"
+  match Spec.Import.parseNamed wanted files with
   | .error (f,line,why) => throwErrorAt file "{away f}, line {line}: {why}"
   | .ok (spec,joined) =>
     -- `hence build` refuses it too. The histories have no creation that asks others, so a theorem about this source would be silent about each one.

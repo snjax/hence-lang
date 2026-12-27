@@ -62,6 +62,16 @@ def gaps(folder):
     return sorted(out), text
 
 
+def live():
+    lines = ["let x1 = count", "if busy {", "  let answer1 = call a.read()", "  emit Read(answer1)",
+             "} else {", "  let answer1 = call b.read()", "  let x2 = answer1", "}",
+             "let (answer2_1, answer2_2) = call c.pair()", "return answer2_2"]
+    want = ["if busy {", "  let answer1 = call a.read()", "  emit Read(answer1)", "} else {",
+            "  let _ = call b.read()", "}", "let (_, answer2_2) = call c.pair()", "return answer2_2"]
+    got = draft.live_lines(lines)
+    return [] if got == want else [f"unused bindings: {got} instead of {want}"]
+
+
 def rest():
     """What several ways have in common stands once behind them, and each way gets to it exactly once, also if they left different things behind."""
     Block, x, y = walk.Block, ("calldataload", 4), ("calldataload", 36)
@@ -422,7 +432,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), rest() + mixed() + structs() + shared() + behind() + named() + filled() + folded() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), live() + rest() + mixed() + structs() + shared() + behind() + named() + filled() + folded() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

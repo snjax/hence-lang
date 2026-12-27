@@ -421,7 +421,7 @@ def same(said, report):
     Only build knows why no fields share a slot or stand in the code, and for which fields it left out a search."""
     def fixed(data):
         native = sorted(re.sub(r"(_\d+)+$", "", name) for name in data["native"])
-        storage = {k: v for k, v in data["storage"].items() if k not in ("apart", "asked", "parted", "stored")}
+        storage = {k: v for k, v in data["storage"].items() if k not in ("apart", "asked", "parted", "stored", "long")}
         engraved = {k: v for k, v in data.get("engraved", {}).items() if k != "untried"}
         return data | {"tactics": None, "solvers": None, "native": native, "storage": storage, "engraved": engraved}
     return fixed(said) == fixed(report)

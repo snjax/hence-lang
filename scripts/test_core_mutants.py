@@ -6,6 +6,7 @@
 from collections import Counter
 from contextlib import redirect_stdout
 from dataclasses import replace
+from functools import partial
 import io
 import json
 from pathlib import Path
@@ -153,12 +154,21 @@ class Mutants(unittest.TestCase):
         code, _, less = self.run_with(both, "--only", method, "--supported", "--count", "1")
         self.assertEqual((code, less["mutants"]), (0, 1))
         self.assertGreater(last["mutants"], 1)
-        # What changes no chosen path does not count at all.
-        code, _, last = self.run_with(lambda image, _, rng: both(image, {pc for pc, *_ in disassemble(image)}, rng), "--only", method,
-                                      "--paths", "revert", "--supported")
+
+        def anywhere(image, _, rng):
+            return both(image, {pc for pc, *_ in disassemble(image)}, rng)
+
+        # What changes no chosen path does not count at all. With a slot for each field a sum is computed behind the last test.
+        with patch.object(core, "build", partial(core.build, apart=True)):
+            code, _, last = self.run_with(anywhere, "--only", method, "--paths", "revert", "--supported")
         self.assertEqual(code, 0)
         self.assertGreaterEqual(last["skipped"].get("not checked", 0), 1)
         self.assertNotIn("not checked", last)
+        # In a shared slot the sums are part of a word that is computed before it. So a call that reverts comes to a wrong sum and
+        # still does the right thing. The calls that succeed do not, and the tool says that somebody has to look.
+        code, _, last = self.run_with(anywhere, "--only", method, "--paths", "revert", "--supported")
+        self.assertEqual((code, last.get("HOLE", 0)), (1, 0))
+        self.assertGreaterEqual(last.get("LOOK", 0), 1)
 
     def test_a_part_of_the_paths_decides_nothing(self):
         # Every path to the end is proved here, but the ones that revert are not checked.
@@ -214,6 +224,40 @@ class Mutants(unittest.TestCase):
             self.assertTrue(2**64 - 10**8 <= max(times) < 2**64, max(times))
             code, _, last = self.run_with(every("gt", "lt"), "--clock", "64", source=later)
             self.assertEqual((code, last.get("rejected")), (0, 1))
+
+    def test_a_field_in_the_code(self):
+        """The constructor writes the sum of its arguments into the code, and `add` uses it. Each history has its own sum, and a
+        mutant has to run with it. The place itself is changed by nobody."""
+        source, seen, real = "contract Fee { state rate, n: UInt constructor(a: uint64, b: uint64) { rate = a + b } external add() { n = rate } }", [], core_mutants.changes
+
+        def noted(code, places, rng):
+            seen.append((code, places))
+            return real(code, places, rng)
+
+        with TemporaryDirectory(prefix="hence-field-") as tmp:
+            path = Path(tmp) / "Fee.hence"
+            path.write_text(source)
+            made = core_mutants.Calls.__init__
+
+            def kept(self, *args):
+                made(self, *args)
+                seen.append(self)
+
+            with patch.object(core_mutants.Calls, "__init__", kept):
+                code, first, last = self.run_with(noted, "--count", "12", source=path)
+        calls, (runtime, places) = seen
+        self.assertEqual((code, last["mutants"]), (0, 12))
+        self.assertTrue(all(first["successful"].values()), first)
+        # Every value that `add` has stored is the one in the code of its history, and there are several.
+        found = {(result[3][slot], int.from_bytes(fields[0][1], "big")) for name, _, _, result, fields in calls.rows
+                 if name == "add()" and result[0] == "returned" for slot in result[3] if type(slot) is int and slot >= 0}
+        self.assertGreater(len(found), 1)
+        self.assertTrue(all(a == b for a, b in found), found)
+        at = {at for *_, fields in calls.rows for at, _ in fields}
+        self.assertTrue(at and all(runtime[x - 1] in range(0x60, 0x80) and x - 1 not in places for x in at))
+        # A mutant that loses the field differs, and one that is the original does not.
+        self.assertIsNone(calls.differ(runtime))
+        self.assertIsNotNone(calls.differ(bytes(runtime[:min(at) - 1]) + bytes([0x5b]) * (len(runtime) - min(at) + 1)))
 
     def test_a_lock_that_stays_closed_is_noticed(self):
         # PUSH1 1, PUSH0, TSTORE, STOP. The next call of the same transaction finds the word.

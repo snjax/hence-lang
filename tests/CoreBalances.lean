@@ -4,9 +4,9 @@ import Hence.Theory
 its balances. -/
 open Hence.Core Hence.Core.Spec
 hence_import Token from "../examples/fixed/Token.hence"
-hence_import LP from "../examples/core/CurveLP.hence"
-hence_import Vault from "core/theorems/TokenVault.hence"
-hence_import Pool from "../examples/core/ThreePool.hence"
+hence_import CurveLP as LP from "../examples/core/CurveLP.hence"
+hence_import TokenVault as Vault from "core/theorems/TokenVault.hence"
+hence_import ThreePool as Pool from "../examples/core/ThreePool.hence"
 hence_together Both with vault : Vault, coin : Token
 hence_together Shares with pool : Pool, lp : LP
 

@@ -88,7 +88,7 @@ theorem high {a b l m t f h : Nat} (hl : l = a*b%modulus)
     (hm : m = if modulus-1 = 0 then 0 else a*b%(modulus-1)) (ht : t = (m+modulus-l)%modulus)
     (hf : f = flag (m < l)) (hh : h = (t+modulus-f)%modulus) (ha : a < modulus) (hb : b < modulus) :
     h = a*b/modulus := by
-  rw [if_neg (by decide)] at hm
+  rw [ite_eq_right (by decide)] at hm
   subst hl hm ht hf hh
   exact Wide.high_eq ha hb
 
@@ -96,7 +96,7 @@ theorem high {a b l m t f h : Nat} (hl : l = a*b%modulus)
 theorem high' {a b l m t f h : Nat} (hl : l = a*b%modulus)
     (hm : m = a*b%(modulus-1)) (ht : t = (m+modulus-l)%modulus)
     (hf : f = flag (m < l)) (hh : h = (t+modulus-f)%modulus) (ha : a < modulus) (hb : b < modulus) :
-    h = a*b/modulus := high hl (hm.trans (if_neg (by decide)).symm) ht hf hh ha hb
+    h = a*b/modulus := high hl (hm.trans (ite_eq_right (by decide)).symm) ht hf hh ha hb
 
 section
 variable {h l r d q : Nat}
@@ -226,7 +226,7 @@ theorem remainder {x a z m k s c' c p : Nat}
     (hc' : c' = flag (k < r)) (hc : c = flag (c' = 0)) (hp : p = d*c%modulus)
     (hq : q = (s+modulus-p)%modulus) (pos : 0 < d) (hd : d < modulus) :
     q = (modulus*h+l)%d := by
-  rw [if_neg (Nat.ne_of_gt pos)] at hx hz hm hk
+  rw [ite_eq_right (Nat.ne_of_gt pos)] at hx hz hm hk
   have xl : x < d := hx ▸ Nat.mod_lt _ pos
   have zv : z = modulus % d := by
     rw [hz,ha,Nat.mod_eq_of_lt (show x+1 < modulus by omega),hx,Nat.mod_add_mod]

@@ -22,10 +22,30 @@ def heard (sig : Spec.Signature) (data : Bytes) : Spec.Reply :=
 def plain (outs : List Spec.Slot) : Bool :=
   outs.all Slot.static && (Spec.flat outs).all fun s => fits s.wire
 
-/-- The same types on the wire. Names do not matter, and a caller may take a truth value for an
+/-- The type allows every number that the wire carries, as `UInt` and `uint256` do in a word of 256 bits. -/
+def Slot.wide (s : Spec.Slot) : Bool :=
+  match s.ty.bound, s.wire with
+  | none, _ => true
+  | some b, .uint bits => 2^bits ≤ b
+  | some b, .bytes32 => 2^256 ≤ b
+  | _, _ => false
+
+theorem Slot.wide_accepts {s : Spec.Slot} (h : Slot.wide s = true) (n : Nat) : s.accepts n = s.wire.carries n := by
+  unfold Slot.wide at h
+  unfold Spec.Slot.accepts Spec.Ty.has
+  cases b : s.ty.bound with
+  | none => rfl
+  | some b' =>
+    rw [b] at h
+    cases w : s.wire <;> rw [w] at h <;> simp only [decide_eq_true_eq,Bool.false_eq_true] at h
+    all_goals
+      simp only [Option.all_some,Spec.Wire.carries,Bool.and_eq_right_iff_imp,decide_eq_true_eq]
+      exact fun l => Nat.lt_of_lt_of_le l h
+
+/-- The same values on the wire. Names do not matter, and a caller may take a truth value for an
     acknowledgement. -/
 def Slot.like (mine theirs : Spec.Slot) : Bool :=
-  mine.ty == theirs.ty && mine.count == theirs.count &&
+  (mine.ty == theirs.ty || Slot.wide mine && Slot.wide theirs) && mine.count == theirs.count &&
     (mine.wire == theirs.wire || mine.wire == .ack && theirs.wire == .bool)
 
 def alike : List Spec.Slot → List Spec.Slot → Bool
@@ -362,11 +382,13 @@ private theorem alike_same {as bs : List Spec.Slot} (h : alike as bs = true) (vs
       · rw [e]
       · rw [e,e']; rfl
     have carries (n : Nat) : a.accepts n = b.accepts n := by
-      unfold Spec.Slot.accepts
-      rw [like.1.1]
-      rcases like.2 with e | ⟨e,e'⟩
-      · rw [e]
-      · rw [e,e']; rfl
+      have wires : a.wire.carries n = b.wire.carries n := by
+        rcases like.2 with e | ⟨e,e'⟩
+        · rw [e]
+        · rw [e,e']; rfl
+      rcases like.1.1 with e | ⟨e,e'⟩
+      · unfold Spec.Slot.accepts; rw [e,wires]
+      · rw [Slot.wide_accepts e,Slot.wide_accepts e',wires]
     refine ⟨congrArg (·+1) (ih rest [] []).1,?_,?_,?_,?_⟩
     · cases vs with
       | nil => rfl

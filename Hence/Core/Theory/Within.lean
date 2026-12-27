@@ -269,4 +269,103 @@ theorem Life.by_within (h : Life p) (G : Group) (token : Address) {J : M.State �
   have := h.run.within inside each h.birth.1 (by simpa [Life.entries] using who) _ (starts _ rfl (M.valid h.birth.1) h.created)
   rw [h.gain_whole]; exact this
 
+/-! ### What a window changes at most
+
+`K` above is a claim about the state that others find. For a contract that writes its books first and moves the coins later no such claim
+exists: while the call waits, the books are ahead by an amount that only this call knows. What holds is relative. `D s t n` says how far
+`t` can be from `s` if the group has gained `n` in between, and every call keeps it, with all that others do during it. So a window
+changes no more than a call does, and this is all that the waiting call has to know. -/
+
+/-- One call from the first request on, when the group has gained `g` in it so far. `K` is a fact about each state, and `D` holds between
+    the state that others find and the one that they leave. `E` holds for the gain at the end. -/
+def Drifts {σ : Type} (K : σ → Prop) (D : σ → σ → Int → Prop) (E : Int → Prop) (G : Group) (token : Address) : Int → List (Asked σ) → Prop
+  | g, [] => E g
+  | g, d :: ds => match d.between with
+    | none => Drifts K D E G token (g + Request.gain G token d.said) ds
+    | some q => K q.1 ∧ ∀ n, K q.2 → D q.1 q.2 n → Drifts K D E G token (g + Request.gain G token d.said + n) ds
+
+/-- Each call keeps `K` and changes no more than `D` allows, if this is so for what others do during it. -/
+def CarriesDrift (p : Core.Spec) [M : Model p] (me : Nat) (G : Group) (token : Address) (P : Ctx → Prop) (K : M.State → Prop) (D : M.State → M.State → Int → Prop) : Prop :=
+  ∀ a c m xs b, M.Valid a → M.Valid b → c.Real → c.self = me → P c → M.Step a c m xs b → K a →
+    Drifts K D (fun n => K b ∧ D a b n) G token (-paidIn G token c) xs
+
+section
+variable {K : M.State → Prop} {D : M.State → M.State → Int → Prop} {P : Ctx → Prop} {me now : Nat}
+
+private theorem one_drifts (each : CarriesDrift p me G token P K D) {s : State} {c : Ctx} {i : Input} {acts : List Act} {es : List Entered} {r : Outcome}
+    (inner : ∀ E g, Drifts K D E G token g (acts.map (Act.seen M.view)) → E (g + (acts.map fun x => Request.gain G token x.said).sum + total G token es))
+    (valid : Valid p s) (real : c.Real) (self : c.self = me) (who : P c) (fair : Fair p acts) (goes : (p.enter s c i).Goes acts r) (start : K (M.view s)) :
+    K (M.view r.state) ∧ D (M.view s) (M.view r.state) (total G token es + Entered.gain G token ⟨c,i,acts,r⟩) := by
+  have far := enter_far M.closed valid fair goes
+  have := inner _ _ (each _ _ _ _ _ (M.valid valid) (M.valid far.1.2) real self who (M.stepped valid fair goes) start)
+  have e : -paidIn G token c + (acts.map fun x => Request.gain G token x.said).sum + total G token es =
+      total G token es + Entered.gain G token ⟨c,i,acts,r⟩ := by
+    simp only [Entered.gain,moved,paidIn,List.map_map,Function.comp_def]; omega
+  rwa [e] at this
+
+private theorem succeeds_drifts (refl : ∀ s, D s s 0) (trans : ∀ a b c m n, D a b m → D b c n → D a c (m+n)) (each : CarriesDrift p me G token P K D)
+    {f : Flow} {acts : List Act} {es : List Entered} {r : Outcome} (h : Succeeds p me now f acts es r) :
+    (∀ e ∈ es, P e.ctx) → (∀ x ∈ acts, ∀ t, x.left = some t → Valid p t) →
+      ∀ E g, Drifts K D E G token g (acts.map (Act.seen M.view)) → E (g + (acts.map fun x => Request.gain G token x.said).sum + total G token es) := by
+  induction h using Succeeds.rec (motive_1 := fun _ _ s es t _ => (∀ e ∈ es, P e.ctx) → Valid p s → K (M.view s) →
+      K (M.view t) ∧ D (M.view s) (M.view t) (total G token es)) with
+  | none _ d s _ _ k => exact ⟨k,by simpa [total] using refl _⟩
+  | @call _ d s t acts r xs ys c i real self time _ goes rest inner more who valid k =>
+    have ⟨w1,w2⟩ := pushed who
+    have go := entry_goes goes.goes
+    have fair : Fair p acts := fun x m t l v => (goes.others (M := M) x m t l v).1
+    have far := enter_far M.closed valid fair go
+    have one := one_drifts each (inner w1 (fun x m t l => (far.2 x m t l).2.2.2)) valid real self (w2 _ List.mem_cons_self) fair go k
+    have two := more (fun e m => w2 e (List.mem_cons_of_mem _ m)) far.1.2 one.1
+    have e : total G token (xs ++ ⟨c,i,acts,r⟩ :: ys) = total G token xs + Entered.gain G token ⟨c,i,acts,r⟩ + total G token ys := by
+      rw [total_append]; simp [total,Int.add_assoc]
+    rw [e]; exact ⟨two.1,trans _ _ _ _ _ one.2 two.2⟩
+  | done r => intro _ _ E g t; simpa [Drifts,total] using t
+  | shut s a _ ih =>
+    intro who valid E g t
+    have := ih who (fun x m => valid x (List.mem_cons_of_mem _ m)) E _ (show Drifts K D E G token _ _ from t)
+    simpa [Act.seen,Int.add_assoc] using this
+  | @window q w k acts xs ys r s a _ _ during ih =>
+    intro who valid E g t
+    have ⟨w1,w2⟩ := pushed who
+    obtain ⟨found,left⟩ : K (M.view w.state) ∧ ∀ n, K (M.view s) → D (M.view w.state) (M.view s) n → Drifts K D E G token (g + Request.gain G token (q,a) + n) _ := t
+    have mid := during w1 (valid _ List.mem_cons_self _ rfl) found
+    have := ih w2 (fun x m => valid x (List.mem_cons_of_mem _ m)) E _ (left _ mid.1 mid.2)
+    rw [total_append]
+    simp only [List.map_cons,List.sum_cons]
+    have e : g + Request.gain G token (q,a) + total G token xs + (acts.map fun x => Request.gain G token x.said).sum + total G token ys =
+      g + (Request.gain G token (q,a) + (acts.map fun x => Request.gain G token x.said).sum) + (total G token xs + total G token ys) := by omega
+    rwa [e] at this
+
+theorem Run.drifts (refl : ∀ s, D s s 0) (trans : ∀ a b c m n, D a b m → D b c n → D a c (m+n)) (each : CarriesDrift p me G token P K D)
+    {s t : State} {cs : List Call} (h : Run p me s cs t) (valid : Valid p s) (who : ∀ e ∈ cs.flatMap Call.all, P e.ctx) (start : K (M.view s)) :
+    K (M.view t) ∧ D (M.view s) (M.view t) (total G token (cs.flatMap Call.all)) := by
+  induction h with
+  | nil => exact ⟨start,by simpa [total] using refl _⟩
+  | @cons s t c cs fits rest ih =>
+    rw [List.flatMap_cons] at who ⊢
+    have ⟨w1,w2⟩ := pushed who
+    have ⟨w0,w1⟩ := pushed w1
+    have fair : Fair p c.acts := fun x m t l v => (fits.goes.others (M := M) x m t l v).1
+    have far := enter_far M.closed valid fair fits.goes.goes
+    have one := one_drifts each (succeeds_drifts refl trans each fits.goes w0 (fun x m t l => (far.2 x m t l).2.2.2)) valid fits.real fits.self
+      (w1 _ List.mem_cons_self) fair fits.goes.goes start
+    have two := ih far.1.2 w2 one.1
+    have e : total G token (Call.all c ++ cs.flatMap Call.all) = total G token c.inside + Entered.gain G token c.toEntered + total G token (cs.flatMap Call.all) := by
+      rw [total_append,Call.all,total_append]; simp [total]
+    rw [e]; exact ⟨two.1,trans _ _ _ _ _ one.2 two.2⟩
+end
+
+/-- **The induction for contracts that write their books before they move the coins.** `D s t n` is reflexive and adds up, such as
+    "`books + n` has not grown". `J` is the statement about the state now and the gain. It follows from what it says about the start and
+    from `D`. -/
+theorem Life.by_drift (h : Life p) (G : Group) (token : Address) {J : M.State → Int → Prop} (K : M.State → Prop) (D : M.State → M.State → Int → Prop)
+    (P : Ctx → Prop) (who : ∀ e ∈ h.entries, P e.ctx) (refl : ∀ s, D s s 0) (trans : ∀ a b c m n, D a b m → D b c n → D a c (m+n))
+    (ends : ∀ a b n paid, J a (-paid) → D a b n → J b (n - paid))
+    (starts : ∀ s, h.start = s → M.Valid s → M.Created h.creator [] s → J s (-paidIn (h.outside G) token h.creator) ∧ K s)
+    (each : CarriesDrift p h.me (h.outside G) token P K D) : J h.now (h.gain G token) := by
+  have first := starts _ rfl (M.valid h.birth.1) h.created
+  have := (h.run.drifts refl trans each h.birth.1 (by simpa [Life.entries] using who) first.2).2
+  rw [h.gain_whole,Int.add_comm,← Int.sub_eq_add_neg]; exact ends _ _ _ _ first.1 this
+
 end Hence.Core.Spec

@@ -52,10 +52,23 @@ inductive Unkept (p : Core.Spec) (i : Invariant) : Prop
 
 /- ## The check -/
 
-instance keysFitDecidable : ∀ (tys : List Ty) (ks : List Nat), Decidable (keysFit tys ks)
-  | [], [] => .isTrue trivial
-  | t :: ts, n :: ns => @instDecidableAnd _ _ _ (keysFitDecidable ts ns)
-  | [], _ :: _ | _ :: _, [] => .isFalse id
+/-- A failed evaluation gives no evidence against the rule. A concrete total
+    can be rejected only when the sum was independently certified. -/
+def disagrees (l : Store) (outer ts : List Ty) (part total : Spec.Expr) : Bool :=
+  (shapes l.marks outer).any fun row =>
+    let os := row.map (·.getD (l.marks.foldl max 0 + 1))
+    decide (keysFit outer os) && (Projection.measure l ts part (os.map some)).any fun n =>
+      total.eval l.state nobody os != some n
+
+theorem disagrees_sound {l : Store} {outer ts : List Ty} {part total : Spec.Expr}
+    (e : disagrees l outer ts part total = true) : ¬ (Rule.sum outer ts part total).Holds l.state := by
+  intro valid
+  simp only [disagrees,List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq,Option.any_eq_true,bne_iff_ne] at e
+  obtain ⟨_,_,fit,n,measured,wrong⟩ := e
+  obtain ⟨g,m,ht,he,ha⟩ := valid _ fit
+  obtain ⟨f,hf,hadd⟩ := Projection.measured (Projection.concrete _) (List.length_map some) measured
+  have agree : Adds ts f m := ha.congr fun k hk => Option.some.inj ((hf k hk).symm.trans (he k hk))
+  exact wrong (ht.trans (congrArg some (agree.unique hadd)))
 
 /-- The rule does not hold in this state. -/
 def fails (l : Store) : Rule → Bool
@@ -65,8 +78,10 @@ def fails (l : Store) : Rule → Bool
     (shapes l.marks tys).any fun env =>
       let ks := env.map (·.getD other)
       decide (keysFit tys ks) && !decide (e.True l.state nobody ks)
-  -- A sum over a part of the records gets no answer yet, as in `Rule.check`.
-  | r@(.sum ..) => r.whole?.any fun (t,tys,total) => total.eval l.state nobody [] != some (l.total t tys)
+  | r@(.sum outer ts body rhs) =>
+    match r.whole? with
+    | some (t,types,all) => all.eval l.state nobody [] != some (l.total t types)
+    | none => disagrees l outer ts body rhs
   | .grows .. => false
 
 /-- The fraction has decreased, or is not defined. -/
@@ -79,11 +94,13 @@ theorem fails_sound {l : Store} : ∀ {r : Rule}, fails l r = true → ¬ r.Hold
     obtain ⟨env,_,fit,bad⟩ := h
     exact bad (no _ fit)
   | .sum .., h, holds => by
-    obtain ⟨⟨t,tys,total⟩,is,h⟩ := (Option.any_eq_true (p := _) _).mp h
-    rw [Rule.whole?_eq is] at holds
-    obtain ⟨n,e,sum⟩ := Rule.whole_holds.mp holds
-    simp only [bne_iff_ne,ne_eq] at h
-    exact h (e.trans (congrArg some (sum.adds.unique (l.total_sound t tys).adds)))
+    rw [fails] at h
+    split at h
+    · next t tys total is =>
+      rw [Rule.whole?_eq is] at holds
+      obtain ⟨n,e,sum⟩ := Rule.whole_holds.mp holds
+      exact (bne_iff_ne.mp h) (e.trans (congrArg some (sum.adds.unique (l.total_sound t tys).adds)))
+    · exact disagrees_sound h holds
   | .grows .., h, _ => by cases h
 
 theorem falls_sound {l l' : Store} {r : Rule} (h : falls l l' r = true) : ¬ r.Keeps l.state l'.state := by
@@ -159,10 +176,11 @@ unsafe def unkeptUnsafe (name : Name) (spec : Lean.Expr) : MetaM Verdict := do
   let p ← evalExpr Core.Spec (.const ``Core.Spec []) spec
   let a : Asked := {spec, life := mkApp (.const ``Life []) spec, body := .const ``True []}
   if p.invariants.isEmpty then return .cannot m!"{p.name} has no invariants"
-  let (found,effort) ← match ← a.search [loose p] (·.toStory.unkeptBy p) (·.toStory.good (loose p)) with
+  let candidate := loose p
+  let (found,effort) ← match ← a.search [candidate] (·.toStory.unkeptBy p) (·.toStory.good candidate) with
     | .ok x => pure x
     | .error why => return .cannot why
-  let some (_,x,_) := found | return .nothing effort
+  let some (_,x,_) := found | return .nothing {effort with requiredRules := (candidate.invariants.map (·.line)).eraseDups}
   let some (t,i) := x.story.upToBreak p | return .cannot "the search and the check disagree about an invariant. This is an error of Hence"
   let story := name ++ `story
   addAndCompile <| .defnDecl {name := story, levelParams := [], type := .const ``Story [], value := t.quote, hints := .regular 0, safety := .safe}
@@ -179,7 +197,10 @@ unsafe def unkeptUnsafe (name : Name) (spec : Lean.Expr) : MetaM Verdict := do
   let plain := match i.rule with
     | .grows .. => s!"{claim} says that a value never decreases, and call {t.entries.length} decreases it"
     | _ => s!"{claim} does not hold {when_}"
-  return .refuted name {contract := p.name, time := t.creator.time, stands := [], calls := t.told p ns, balances := t.balances p ns, dated := t.dated p, claim, sides := none, plain := some plain, rule := some i.line} effort
+  let payments := x.payments.filter (·.1 < t.entries.length)
+  let report := (Data.story t).report [(p.name,p)] ns [] 0 payments
+  return .refuted name {report with claim, plain := some plain, rule := some i.line} effort
+
 
 @[implemented_by unkeptUnsafe]
 opaque unkept (name : Name) (spec : Lean.Expr) : MetaM Verdict
@@ -190,7 +211,7 @@ elab "check_invariants " name:ident " : " t:term : command => Command.liftTermEl
   Term.synthesizeSyntheticMVarsNoPostponing
   match ← unkept ((← getCurrNamespace) ++ name.getId) (← instantiateMVars e) with
   | .refuted _ x e => logErrorAt name m!"an invariant does not hold: {x.needs}\n{x.text}\n  found after {e.text}"
-  | .nothing n => logInfoAt name m!"no call that breaks an invariant was found among {n.text}. That is not a proof that the invariants hold"
+  | .nothing n => logInfoAt name m!"no call that breaks an invariant was found among {n.text}. That is not a proof that the invariants hold.{n.scope}"
   | .cannot why => logErrorAt name why
 
 end Hence.Core.Refute

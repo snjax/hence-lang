@@ -1,6 +1,8 @@
 # A tour of Hence
 
-Twelve small contracts, each with one new idea. Every one of them is complete: save it as a file, run `hence build Name.hence out`, and you have proved bytecode. If Hence is not installed yet, begin with [your first contract](index.md).
+Twelve small contracts, each with one new idea. Every one of them is complete: save it as a file, run `hence build Name.hence out`, and you have proved bytecode. A build never overwrites anything, so take a new folder for the next one: `out-2`, `out-3`. If Hence is not installed yet, begin with [your first contract](index.md).
+
+<!-- in one folder: hence build Name.hence out -->
 
 A Hence file does not say how to compute something. It says what is true: what a call changes, what it refuses, and which rules always hold. The compiler finds the code, and the prover shows that the code does what the file says.
 
@@ -496,6 +498,25 @@ contract Rent {
 A `function` names a formula. A `transition` names statements, here with a `require` and two changes, and both methods use it. What a `transition` changes belongs to the method that uses it and happens with everything else at the end.
 
 Look at `collect`. It names the amount before it sets `income` to zero. You may also write `send(landlord, income)` above `income = 0`, which means the same.
+
+## Call one of them
+
+With [Foundry](https://getfoundry.sh) you can try the bytecode on a test chain of your own. Start the chain in a second terminal:
+
+```sh unrun
+anvil
+```
+
+This creates the shop of step 8, if you have built it into `out-8`, and asks for its two numbers. The address behind `--from` is the first account of Anvil:
+
+```sh unrun
+export ETH_RPC_URL=http://127.0.0.1:8545
+cast send --unlocked --from 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 --create "$(cat out-8/creation.hex)"
+cast call 0x5FbDB2315678afecb367f032d93F642f64180aa3 "pieces(uint256)(uint256)" 1000
+cast call 0x5FbDB2315678afecb367f032d93F642f64180aa3 "cost(uint256)(uint256)" 1
+```
+
+The answers are 3 and 334. `cast send` prints the address of the new contract as `contractAddress`, and on a fresh chain it is the one above. Arguments of a constructor stand behind the code, for the ticket of step 10 as in `--create "$(cat out-10/creation.hex)" "constructor(uint256)" 2000000000`. [Commands](cli.md#the-files-of-a-package) says what else is in a package.
 
 ## What you have at the end
 

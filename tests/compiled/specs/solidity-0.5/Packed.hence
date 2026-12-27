@@ -35,12 +35,13 @@ contract Packed {
 
   external close(): uint128 {
     require Person(caller).open else "closed"
+    let withdrawn = Person(caller).amount
     Person(caller).amount = 0
     Person(caller).since = 0
     Person(caller).rate = 0
     Person(caller).open = false
     opened = (opened + 2^96 - 1) % 2^96
-    return Person(caller).amount
+    return withdrawn
   }
 
   external view owner() = owner

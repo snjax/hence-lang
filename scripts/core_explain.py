@@ -52,6 +52,17 @@ def left(methods, reason):
     return (", ".join(methods) or "not in a method") + f". One path asks {most} hard questions" * bool(most)
 
 
+def lengthy(storage):
+    """Why the fields have slots where the code would be too long for the chain without them."""
+    long = storage.get("long", {})
+    if fields := long.get("fields"):
+        more = f" and {len(fields) - 8:,} more" if len(fields) > 8 else ""
+        yield (f"Only the constructor could write {', '.join(fields[:8])}{more}, and still they have slots. With them in the code the contract "
+               "would be too long for the chain.")
+    if long.get("apart"):
+        yield "Each field has a slot of its own. Where fields share a slot, the contract would be too long for the chain."
+
+
 def slots(found):
     """Which fields share a storage slot, or why none does although the compiler can do that. The same for the fields in the code."""
     storage = found["storage"]
@@ -65,6 +76,7 @@ def slots(found):
         parted = storage.get("parted", {})
         fields = "; ".join(map(", ".join, parted.get("fields", ())))
         yield f"Each field has a slot of its own. Where fields share a slot{fields and f' ({fields})'}, a proof stays open: {left(storage['apart'], parted)}."
+    yield from lengthy(storage)
     if stored := storage.get("stored"):
         yield (f"Only the constructor writes {', '.join(stored['fields'])}, and still they have slots. Where they stand in the code, "
                f"a proof stays open: {left(stored['methods'], stored)}.")
@@ -218,9 +230,11 @@ def meaning(o):
             yield "The search tried some facts on samples only, so check these numbers before you rely on them"
 
 
-def rejection(exc):
-    """The lines about a source or a package that was not accepted."""
+def rejection(exc, proof=True):
+    """The lines about a source or a package that was not accepted. Numbers that break a rule say more than what was open in the proof, so
+    without `proof` they stand alone. Without such numbers the open condition is all that there is, and it stays."""
     yield f"Rejected  {exc.reason}"
+    less = False
     # Numbers show a mistake at once. A condition without them can be a consequence of the same mistake.
     for o in sorted(exc.open, key=lambda o: not o.get("example")):
         line = ", ".join(filter(None, [o.get("file"), f"line {o['line']}" if o.get("line") else ""]))
@@ -230,13 +244,20 @@ def rejection(exc):
         said = [*meaning(o)]
         yield from (f"    {short(x, False)}" for x in said)
         yield from (f"    {x}" for x in o.get("hint", "").splitlines())
-        if said:
-            yield "    This is open in the proof:"
-        yield from (f"    {short(x)}" for x in o["goal"].splitlines())
         known = o.get("assumptions") or []
-        if known:
+        fields = o.get("unknown", ())
+        shown = not proof and bool(o.get("example") or fields and all(u["values"] for u in fields))
+        less |= shown
+        # If no rule and no field is named, only the condition itself says what the source demands.
+        if not shown or not (o.get("invariants") or fields):
+            if said:
+                yield "    This is open in the proof:"
+            yield from (f"    {short(x)}" for x in o["goal"].splitlines())
+        if known and not shown:
             yield "    although this is known" + (f", and {len(known)-KNOWN} facts more that --json shows" if len(known) > KNOWN else "")
             yield from (f"      {short(x)}" for x in known[-KNOWN:])
+    if less:
+        yield "What was open in the proof is left out where an example shows the fault. --show-proof prints it in the words of Lean, and --json has all of it"
 
 
 def explained(source):

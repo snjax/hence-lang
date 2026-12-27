@@ -8,6 +8,8 @@ import Hence.Core.Theory.Chosen
 import Hence.Core.Theory.Itself
 import Hence.Core.Theory.Import
 import Hence.Core.Theory.Kept
+import Hence.Core.Theory.Solvent
+import Hence.Core.Theory.Reached
 import Hence.Core.Theory.Project
 import Hence.Core.Refute.Command
 
@@ -434,13 +436,22 @@ where
         let parts := match info with | .inductInfo i => i.ctors | _ => []
         go seen (used.toList ++ parts ++ rest)
 
-/-- The sources that the files read: the name of each specification, and that of its text. -/
-def sources (find? : Name → Option ConstantInfo) (mine : List Name) : List (Name × Name) := mine.filterMap fun n => do
+/-- Where a specification comes from: the definition with the text, and which contract of the text it is. -/
+structure Origin where
+  spec : Name
+  source : Name
+  contract : String
+
+/-- The contract that the text of this source gives. -/
+def Origin.read (x : Origin) (text : String) : Except String Core.Spec := Spec.parseNamed x.contract text
+
+/-- The sources that the files read. -/
+def sources (find? : Name → Option ConstantInfo) (mine : List Name) : List Origin := mine.filterMap fun n => do
   let .thmInfo info ← find? n | none
   let (``Eq,#[_,parsed,ok]) := info.type.getAppFnArgs | none
-  let (``Spec.parse,#[.const source _]) := parsed.getAppFnArgs | none
+  let (``Spec.parseNamed,#[.lit (.strVal contract),.const source _]) := parsed.getAppFnArgs | none
   let (``Except.ok,#[_,_,.const spec _]) := ok.getAppFnArgs | none
-  return (spec,source)
+  return {spec,source,contract}
 
 /-! ### The words of a source
 
@@ -463,8 +474,8 @@ of the engine. -/
 def named (root n : Name) : Name := if root.isPrefixOf (privateToUserName n) then privateToUserName n else n
 
 /-- The definitions that the engine itself makes of the text. `none` if it cannot read it. -/
-def again (env : Environment) (root : Name) (text : String) : IO (Option (Std.HashMap Name ConstantInfo)) := do
-  let .ok spec := Spec.parse text | return none
+def again (env : Environment) (root : Name) (x : Origin) (text : String) : IO (Option (Std.HashMap Name ConstantInfo)) := do
+  let .ok spec := x.read text | return none
   let options := maxHeartbeats.set (Lean.maxRecDepth.set {} 100000) 0
   let ref ← IO.mkRef (Elab.Command.mkState env {} options)
   let context : Elab.Command.Context := {fileName := "", fileMap := default, snap? := none, cancelTk? := none}
@@ -479,9 +490,10 @@ def again (env : Environment) (root : Name) (text : String) : IO (Option (Std.Ha
     return some (done.env.constants.foldStage2 add {})
 
 /-- Compares what the files say about a source with what the engine makes of it. A theorem is what its statement says, whoever has made it. -/
-def compare (files : Files) (env : Environment) (spec source : Name) : IO Words := do
-  let some (.lit (.strVal text)) := (files.constants[source]?).bind (·.value?) | return {spec}
-  let some made ← again env spec.getPrefix text | return {spec}
+def compare (files : Files) (env : Environment) (x : Origin) : IO Words := do
+  let spec := x.spec
+  let some (.lit (.strVal text)) := (files.constants[x.source]?).bind (·.value?) | return {spec}
+  let some made ← again env spec.getPrefix x text | return {spec}
   return files.constants.fold (init := {spec, compared := true}) fun w n c => match made[named spec.getPrefix n]? with
     | none => w
     | some m =>
@@ -489,6 +501,46 @@ def compare (files : Files) (env : Environment) (spec source : Name) : IO Words 
       if c.isAxiom && m.isAxiom then w else
       let c := renamedInfo (named spec.getPrefix) c
       if same c m then {w with made := w.made.insert n} else {w with others := n :: w.others}
+
+/-- What `hence_together` has made. Each of these definitions has one form, and only that form counts, whoever has written it. Everything else below
+the name of a common history is a word of the files, and the report lists it. -/
+def joined (files : Files) : MetaM NameSet := do
+  let mut made : NameSet := {}
+  let all := files.constants.toList
+  -- Proofs inside of a definition have names of their own.
+  let proofs := fun (n : Name) => n :: (all.filter fun (m,c) => m.getPrefix == n && (c matches .thmInfo _)).map (·.1)
+  for (n,c) in all do
+    let .str root "specs" := n | continue
+    let who := root ++ `Who
+    let (.defnInfo cases_,some (.inductInfo kind)) := (c,files.constants[who]?) | continue
+    unless c.type.isArrow && c.type.bindingDomain!.isConstOf who && c.type.bindingBody!.isConstOf ``Core.Spec do continue
+    unless kind.type == .sort 1 && kind.ctors.all (files.constants[·]?.any (·.type.isConstOf who)) do continue
+    let some sources ← kind.ctors.mapM (fun k => sourceOf (mkApp (.const n []) (.const k []))) <&> (·.mapM id) | continue
+    made := (n :: cases_.value.getUsedConstants.toList.filter (·.getPrefix == n)).foldl .insert made
+    made := ((who :: kind.ctors) ++ ["rec","casesOn","recOn","ctorIdx","noConfusion","noConfusionType"].map who.str).foldl .insert made
+    let value := fun (m : Name) => match files.constants[m]? with | some (.defnInfo d) => some d | _ => none
+    -- There is at most one way to decide this, and a list of all contracts differs in its order only.
+    let equal := root ++ `instDecidableEqWho
+    if (value equal).any fun d => d.type.getForallBody.getAppFn.isConstOf ``Decidable || d.type.isAppOf ``DecidableEq then made := (proofs equal).foldl .insert made
+    let family := root ++ `isFamily
+    if (value family).any fun d => d.type.isAppOf ``Spec.Family && d.type.appArg!.isConstOf n then made := (proofs family).foldl .insert made
+    let models := root ++ `models
+    if (value models).isSome then
+      let own ← (kind.ctors.zip sources).allM fun (k,spec) => return (← sourceOf (mkApp (.const models []) (.const k [])) "model") == some (spec.getPrefix ++ `model)
+      if own then made := made.insert models
+    let known := fun (e : Lean.Expr) => e.getUsedConstants.all fun m => made.contains m || m == root || (`Hence.Core.Spec).isPrefixOf m && files.constants[m]?.isNone
+    if (value root).any fun d => d.value.isAppOf ``Spec.Together && known d.value then made := made.insert root
+    for k in kind.ctors do
+      let short := root ++ k.componentsRev.head!
+      if (value short).any fun d => match d.value with
+          | .lam _ t body _ => t.isConstOf root && body.isAppOf ``Spec.Together.life && known body && body.getAppArgs.contains (.bvar 0) && body.appArg!.isConstOf k
+          | _ => false then made := made.insert short
+  -- The type says that `balanceOf` answers with this. If `balanceOf` never answers, that says nothing, so it has to be a field of the source.
+  for (m,c) in all do
+    if let (.str x "balances",.defnInfo d) := (m,c) then
+      if (d.value.getAppArgs[2]?.any fun f => f.isConst && (x ++ `State).isPrefixOf f.constName!) &&
+          c.type == mkApp2 (.const ``Spec.HasBalances []) (.const (x ++ `spec) []) (.const (x ++ `model) []) then made := (proofs m).foldl .insert made
+  return made
 
 /-- This constant of the engine gives a specification, such as the constructor or the parser. One that `hence_import` has written out needs none
 of them outside of its own definition. -/
@@ -595,6 +647,10 @@ def ownCalls (p : Core.Spec) : List (String × Nat × String) := ((p.methods ++ 
   (m.body.requests.filterMap fun a => if (a.enters p).isEmpty then none else some (m.name,a.line,a.sig.name)) ++
   m.body.payments.filterMap fun (line,during) => if (p.taken during).isEmpty then none else some (m.name,line,"receive")).eraseDups
 
+/-- The calls of `p` that can ask `p` itself for a view, also if its own source doesn't call the method one. -/
+def ownViews (p : Core.Spec) : List (String × Nat × String) := ((p.methods ++ p.receive.toList).flatMap fun m =>
+  m.body.requests.filterMap fun a => if (a.reads p).isEmpty then none else some (m.name,a.line,a.sig.name)).eraseDups
+
 /-- The words of a history that say nothing about its calls, or that leave out the calls of the contract to itself by their definition.
 `NoArbitrageBy` is none of them: it says of every caller which methods they use. -/
 def onlyStates : List Name := [``Spec.Life,``Spec.Life.now,``Spec.Life.start,``Spec.Life.me,``Spec.Life.state,``Spec.Life.first,``Spec.Together,
@@ -615,15 +671,16 @@ def Missed.json (x : Missed) : Json :=
 
 /-- **All that this gain can miss.** Every condition of the report about a gain comes from here. That an empty list is right is `Life.clear` for
 a field and `Life.clear_any` for another address. Ether needs only that nobody answers at the address 0. -/
-def missing (env : Environment) (sources : List (Name × Name)) (x : Sought) : MetaM (List Missed) := do
-  let source := x.spec.bind fun s => sources.find? (·.1 == s)
+def missing (env : Environment) (sources : List Origin) (x : Sought) : MetaM (List Missed) := do
+  let source := x.spec.bind fun s => sources.find? (·.spec == s)
   if !x.known then return [{spec := none, kind := "form"}]
   match x.token, source with
   | .ether, _ => return []
   | _, none => return [{spec := none, kind := "unread"}]
-  | token, some (spec,source) =>
-    let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | return [{spec := none, kind := "unread"}]
-    let .ok p := Spec.parse text | return [{spec := none, kind := "unread"}]
+  | token, some from_ =>
+    let spec := from_.spec
+    let some (.lit (.strVal text)) := (env.find? from_.source).bind (·.value?) | return [{spec := none, kind := "unread"}]
+    let .ok p := from_.read text | return [{spec := none, kind := "unread"}]
     let any := (Spec.gaps p "" [] ++ Spec.offered p).flatMap (Missed.of p spec none)
     match token with
     | .ether => return []
@@ -636,9 +693,9 @@ def missing (env : Environment) (sources : List (Name × Name)) (x : Sought) : M
 
 /-- **The state decides which token is meant.** For each field that can decide it, the places that write it. `specs` are the contracts that the
 statement speaks of, and all their fields count if anything can decide. Where a source cannot be read, `missing` has said so. -/
-def deciding (env : Environment) (sources : List (Name × Name)) (specs : List Name) (found : List (Option Name × Decides)) : List Missed :=
-  let writes := fun (spec : Name) (which : Spec.Table → Bool) => match (sources.find? (·.1 == spec)).bind fun s => (env.find? s.2).bind (·.value?) with
-    | some (.lit (.strVal text)) => match Spec.parse text with
+def deciding (env : Environment) (sources : List Origin) (specs : List Name) (found : List (Option Name × Decides)) : List Missed :=
+  let writes := fun (spec : Name) (which : Spec.Table → Bool) => match (sources.find? (·.spec == spec)).bind fun s => ((env.find? s.source).bind (·.value?)).map (s,·) with
+    | some (s,.lit (.strVal text)) => match s.read text with
       | .ok p =>
         let these := p.tables.filter which
         -- A field that the source does not have is no reason to say less.
@@ -654,6 +711,7 @@ def deciding (env : Environment) (sources : List (Name × Name)) (specs : List N
       | places => places).eraseDups
 
 def report (files : Files) (results : List Name) (certificate : Option Name) (read : List Words) : MetaM Json := do
+  let common ← joined files
   let isMine := files.constants.contains
   let env ← getEnv
   let mine := files.constants.toList.map (·.1) |>.filter env.contains
@@ -683,7 +741,7 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let used := closure env [n] isMine
     -- Whatever an import has made stands in the namespace of the source, such as the relation of one method.
     let belongs := fun (spec : Name) (m : Name) => m != n && spec.getPrefix.isPrefixOf m
-    let about := (sources.filter fun (spec,_) => used.toList.any (belongs spec)).map (·.1)
+    let about := (sources.filter fun x => used.toList.any (belongs x.spec)).map (·.spec)
     -- What the proof uses does not matter here, only what the theorem says.
     let says := closure env info.type.getUsedConstants.toList isMine (proofs := false)
     let together := says.contains ``Spec.Together
@@ -698,8 +756,8 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let gains := sought env words.contains isMine texts
     -- A definition of the user can have a name that looks like one of the engine or of the compiler, and it can say anything.
     -- So no name is a reason to leave it out.
-    let made := fun m => read.any (·.made.contains m)
-    let specs := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
+    let made := fun m => common.contains m || read.any (·.made.contains m)
+    let specs := (sources.filter fun x => says.contains x.spec).map (·.spec)
     let chosen ← if !gains.isEmpty then pure (deciding env sources specs (← decided {word := words.contains, mine := isMine, made, specs} info.type)) else pure []
     let missed := ((← gains.mapM (missing env sources)).flatten ++ chosen).eraseDups.toArray.map Missed.json
     let ours := says.toArray.filter isMine
@@ -725,15 +783,13 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       if given.any fun e => e.getUsedConstantsAsSet.contains ``Spec.Model.mk then [``Spec.Model] else []
     -- Whether it speaks about contracts at all, and whether each of them comes from a source.
     let contract := says.toList.any fun m => m == ``Core.Spec || (env.find? m).any (·.type.getUsedConstantsAsSet.contains ``Core.Spec)
-    let named := (sources.filter fun (spec,_) => says.contains spec).map (·.1)
+    let named := (sources.filter fun x => says.contains x.spec).map (·.spec)
     let handmade := given.any fun e => e.getUsedConstants.any fun m => !isMine m && givesSpec env m
     let anyone := anySpec info.type
-    -- Whether it speaks about a common history. Such a history lets nobody call a contract back while it waits, and the report says so.
-    let common := says.toList.any fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)) == some `Hence.Core.Theory.Together
-    let parsed := ((about ++ named).eraseDups).map fun spec => (spec,do
-      let source ← sources.lookup spec
-      let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | none
-      (Spec.parse text).toOption)
+    let parsed : List (Name × Option Core.Spec) := ((about ++ named).eraseDups).map fun spec => (spec,do
+      let from_ ← sources.find? (·.spec == spec)
+      let some (.lit (.strVal text)) := (env.find? from_.source).bind (·.value?) | none
+      (from_.read text).toOption)
     -- Whether it speaks about more than the states of a history: about calls or callers. There are many ways to say that the others do
     -- nothing, so this goes by the words that say nothing about calls, and every other word of the engine counts.
     let inEngine := fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)).any (`Hence.Core.Theory).isPrefixOf
@@ -743,6 +799,12 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let toItself : Option Json := if !others then some (.arr #[]) else do
       let known ← parsed.mapM fun (spec,p) => return (spec,← p)
       return .arr (known.flatMap fun (spec,p) => (ownCalls p).map fun (inside,line,method) =>
+        Json.mkObj [("spec",toString spec),("within",inside),("line",line),("method",method)]).toArray
+    -- Whether it speaks about a common history. That has no call of a contract that asks a view of its own.
+    let shared := says.toList.any fun m => ((env.getModuleIdxFor? m).bind (env.header.moduleNames[·.toNat]?)) == some `Hence.Core.Theory.Together
+    let atItself : Option Json := if !shared then some (.arr #[]) else do
+      let known ← parsed.mapM fun (spec,p) => return (spec,← p)
+      return .arr (known.flatMap fun (spec,p) => (ownViews p).map fun (inside,line,method) =>
         Json.mkObj [("spec",toString spec),("within",inside),("line",line),("method",method)]).toArray
     let specs : Option Bool ← try some <$> given.allM (knownSpecs fun m => isMine m || givesSpec env m) catch _ => pure none
     -- What an import has made has no row, and nobody reads it.
@@ -766,10 +828,22 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
     let ready ← match ← ready env info.type with
       | some (n,says) => pure (Json.mkObj [("name",n.componentsRev.head!.toString (escape := false)),("says",says)])
       | none => pure .null
+    let keeps ← if open_ then pure [] else keeps info.value
     -- That the histories of a source leave no call out, see `hence_sure`.
     let sure := match info.type with
-      | .app (.const ``Spec.Sure _) (.const spec _) => if sources.any (·.1 == spec) then toJson (toString spec) else .null
+      | .app (.const ``Spec.Sure _) (.const spec _) => if sources.any (·.spec == spec) then toJson (toString spec) else .null
       | _ => .null
+    let unlocked ← if !together then pure [] else do
+      let lockless ← named.filterM fun spec => return (← synthInstance? (← mkAppM ``Spec.OneCallAtATime #[mkConst spec])).isNone
+      if lockless.isEmpty then pure [] else do
+      let known ← gathered (parsed.filterMap fun (spec,p) => p.map fun p => (spec,p)) info.type
+      lockless.mapM fun spec => do
+        let (never,back) : Bool × List Json := match known with
+          | none => (false,[])
+          | some (members,links) =>
+            let these := members.filter (·.spec == spec)
+            (!these.isEmpty && these.all (neverBack members links),(these.flatMap (callsBack members links)).eraseDups)
+        return Json.mkObj [("spec",toString spec),("never",never),("back",.arr back.toArray)]
     let row : List (String × Json) := [("sure",sure),("name",toString (files.user n)),("module",toString module),
       ("ready",ready),("granted",toJson (granted env info.type)),("gaps",.arr missed),
       ("statement",statement.text),("full",toJson statement.full),("same",statement.same),("made",made n),("open",open_),("refuted",refuted),("together",together),("waits",.arr waits.toArray),("uses",.arr own.toArray),("foreign",toJson (foreign.map toString)),
@@ -778,15 +852,16 @@ def report (files : Files) (results : List Name) (certificate : Option Name) (re
       ("rests",Json.mkObj [("all",axioms.size),("logic",logics),("native",native.size),("solvers",solved.size)]),("about",toJson (about.map toString)),
       ("native",toJson (native.map toString)),("solvers",toJson (solved.map toString)),
       ("axioms",.arr (other.map fun (a,why,type) => .mkObj [("name",toString a),("why",why),("statement",type)]))]
-    let heard : List (String × Json) := [("common",common),("others",others),("own",toItself.getD .null)]
+    let heard : List (String × Json) := [("keeps",toJson keeps),("others",others),("own",toItself.getD .null),("mirrored",atItself.getD .null),("unlocked",.arr unlocked.toArray)]
     rows := rows.push (.mkObj (row ++ heard ++ deployed))
-  let texts ← sources.mapM fun (spec,source) => do
+  let texts ← sources.mapM fun from_ => do
+    let spec := from_.spec
     let words := (read.find? (·.spec == spec)).getD {spec}
     let compared := [("spec",toJson (toString spec)),("compared",toJson words.compared)]
     -- Without a text there is nothing to say, and scripts/core_theorem.py sees what is missing.
-    let some (.lit (.strVal text)) := (env.find? source).bind (·.value?) | return Json.mkObj compared
-    let .ok p := Spec.parse text | return Json.mkObj compared
-    return Json.mkObj (compared ++ [("text",.str text),("assumes",p.assumesJson),("version",versionOf text),("names",toJson (p.name :: spoken p)),
+    let some (.lit (.strVal text)) := (env.find? from_.source).bind (·.value?) | return Json.mkObj compared
+    let .ok p := from_.read text | return Json.mkObj compared
+    return Json.mkObj (compared ++ [("text",.str text),("contract",.str p.name),("assumes",p.assumesJson),("version",versionOf p.name text),("names",toJson (p.name :: spoken p)),
       ("methods",toJson (p.methods.map (·.name))),("asks",.arr (p.creation.body.refused.map fun (line,why) => Json.mkObj [("line",line),("why",why)]).toArray)])
   return .mkObj [("theorems",.arr rows),("sources",.arr texts.toArray)]
 
@@ -808,7 +883,7 @@ unsafe def main (modules results : List Name) (certificate : Option Name) : IO J
   let rows ← (groups files results).mapM fun (results,files) => do
     let files := distinct files
     -- The imports do not know each other, and the rest does not wait for them.
-    let words ← (sources files.constants.get? (files.constants.toList.map (·.1))).mapM fun (spec,source) => IO.asTask (compare files env spec source)
+    let words ← (sources files.constants.get? (files.constants.toList.map (·.1))).mapM fun x => IO.asTask (compare files env x)
     let check : MetaM Json := do
       addAll files
       instances files

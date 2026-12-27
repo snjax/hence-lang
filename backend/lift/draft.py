@@ -62,6 +62,39 @@ def same(a, b):
     return True
 
 
+def live_lines(lines):
+    """Discard unreferenced snapshots after gates expand. Calls must still run even when their results are ignored."""
+    out, branches, used = [], [], set()
+    ident = r"\b(?:x\d+|answer\d+(?:_\d+)?)\b"
+    for line in reversed(lines):
+        text = line.lstrip()
+        if text == "}":
+            branches.append((used.copy(), set()))
+        elif text == "} else {":
+            # The two arms can introduce the same name independently.
+            after, _ = branches.pop()
+            branches.append((after, used))
+            used = after.copy()
+            if out[-1] == line.removesuffix(" else {"):
+                continue
+        elif text.startswith("if ") and text.endswith(" {"):
+            _, right = branches.pop()
+            used.update(right)
+        elif text.startswith("let "):
+            names, sep, rhs = text[4:].partition(" = ")
+            if sep and re.fullmatch(r"x\d+", names) and names not in used:
+                continue
+            if sep and rhs.startswith("call "):
+                keep = re.sub(ident, lambda m: m[0] if m[0] in used else "_", names)
+                line = line.replace(f"let {names} = ", f"let {keep} = ", 1)
+            used.difference_update(re.findall(ident, names))
+            text = rhs
+        used.update(re.findall(ident, text.partition("//")[0]))
+        out.append(line)
+    out.reverse()
+    return out
+
+
 def statements(lines, pad):
     """The lines as whole statements, each one a list."""
     out = []
@@ -1149,10 +1182,7 @@ class Draft:
         self.sums = {x for x in families.terms(tree) if x[0] == "sum" and 0 < x[1] < 2**32}
         for x in self.block(tree, Path(self, inputs), "    "):
             out += [x] if isinstance(x, str) else [f"{x[1]}let {name} = {text}" for text, name in x[0].items()]
-        for i in reversed(range(len(out))):     # a value that nobody uses says nothing
-            if (m := re.match(r" *let (x[0-9]+) = ", out[i])) and not any(re.search(rf"\b{m[1]}\b", y) for y in out[i+1:]):
-                del out[i]
-        return out
+        return live_lines(out)
 
     def meeting(self, *ways):
         """The first block to which all of these ways lead, unless they fail, or None."""

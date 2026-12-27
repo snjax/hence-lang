@@ -5,7 +5,7 @@ does to it follows only from the entries that it changes. Two tokens may also be
 open Hence.Core Hence.Core.Spec
 hence_import Swap from "core/callees/Swap.hence"
 hence_import Pledge from "core/round/Pledge/Pledge.hence"
-hence_import Pool from "core/unseen/StakingPool.hence"
+hence_import StakingPool as Pool from "core/unseen/StakingPool.hence"
 
 theorem swap_two (h : Life Swap.spec) (G : Group) : h.others G = [] → h.now.token 0 ≠ h.now.token 1 →
     h.gain G (h.now.token 0) + h.now.reserve 0 ≤ 0 ∧ h.gain G (h.now.token 1) + h.now.reserve 1 ≤ 0 := by auto_hence

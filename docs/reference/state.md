@@ -141,7 +141,7 @@ Constructor = "constructor" Parameters [ "payable" ] Block .
 
 **A field that only the constructor sets needs no slot of the storage.** The compiler writes its value into the code, so a call reads it without an access to the storage. You do not mark such a field, and there is no keyword for it. A table can stand in the code too if it has at most eight entries, such as one for each member of a small `enum`.
 
-Such a field keeps its slot in three cases: in a contract with [upgrades](upgrades.md), because the next version may change it, in one that is built with [`--library`](../cli.md#build-a-package), and where a proof stays open otherwise. In the last case the report of `build` says so.
+Such a field keeps its slot in four cases: in a contract with [upgrades](upgrades.md), because the next version may change it, in one that is built with [`--library`](../cli.md#build-a-package), in one that would be too long for the chain with such fields in the code, and where a proof stays open otherwise. In the last two cases the report of `build` says so.
 
 ```hence verified
 contract Toll {
@@ -252,7 +252,7 @@ Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/
 
 ## Where the values are stored
 
-The source never names a slot. **The compiler can put several small fields into one slot,** if they have the same keys and take at most 256 bits together. It does so where it expects cheaper calls. If a proof stays open that way, it gives each field a slot of its own, and the report says so. The option [`--apart`](../cli.md#build-a-package) does that at once. The same holds for a contract that can be [upgraded](upgrades.md) and for its next version: an upgrade cannot take over shared slots yet. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
+The source never names a slot. **The compiler can put several small fields into one slot,** if they have the same keys and take at most 256 bits together. It does so where it expects cheaper calls. If a proof stays open that way, or the code would be too long for the chain, it gives each field a slot of its own, and the report says so. The option [`--apart`](../cli.md#build-a-package) does that at once. The same holds for a contract that can be [upgraded](upgrades.md) and for its next version: an upgrade cannot take over shared slots yet. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
 
 The limits of the fields decide how many bits they take. Two fields up to and including 2^128 miss a common slot by one value each, see [Specifications that cost little gas](../little-gas.md#limit-the-numbers).
 

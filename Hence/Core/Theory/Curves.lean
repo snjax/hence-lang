@@ -1,3 +1,4 @@
+import Hence.Core.Theory.Solvent
 import Hence.Core.Theory.Calls
 import Hence.Core.Theory.Level
 import Hence.Core.Theory.Tactic
@@ -389,6 +390,7 @@ def autoHence : TacticM Unit := withMainContext do
     let some few ← (Meta.evalNat few).run | throwError "a number of deposits expected"
     autoVault (← importOf goal) asset deposit few
   | (``Spec.NoArbitrageBy,#[_,_,tokens,methods,_]) => autoCurve (← importOf goal) tokens methods
+  | (``Spec.Together.solvent,_) => evalTactic (← `(tactic| solvent_law))
   -- Any other statement about a life: induction over its calls.
   | _ => byCalls
 

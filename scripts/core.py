@@ -47,6 +47,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
+import itertools
 import json
 import os
 from pathlib import Path
@@ -354,7 +355,7 @@ def rows(items):
 def number(value):
     """A natural number from the hints, given as an integer or as text."""
     if isinstance(value, str) and re.fullmatch(r"0x[0-9a-fA-F]+|[0-9]+", value):
-        value = int(value, 0)
+        value = int(value, 16 if value.startswith('0x') else 10)
     if type(value) is not int or value < 0:
         raise ValueError(f"{value!r} is not a natural number")
     return str(value)
@@ -379,13 +380,15 @@ def named(x, names):
     kind = next(iter(set(x) & set(NAMINGS)), None)
     if kind is None or not isinstance(x[kind], str) or not set(x) <= {kind, "plus"}:
         raise ValueError(f"{x!r} is not a slot. Large slots need the text that they come from, under keccak, erc1967 or erc7201")
-    names[f"{{text := {quote(x[kind])}, how := {NAMINGS[kind]}}}"] = None
-    slot = int.from_bytes(keccak(x[kind].encode()))
-    if kind != "keccak":
-        slot = (slot - 1) % 2**256
-    if kind == "erc7201":
-        slot = int.from_bytes(keccak(slot.to_bytes(32))) >> 8 << 8
-    return slot + int(number(x.get("plus", 0)))
+    name = f"{{text := {quote(x[kind])}, how := {NAMINGS[kind]}}}"
+    if name not in names:
+        slot = int.from_bytes(keccak(x[kind].encode()))
+        if kind != "keccak":
+            slot = (slot - 1) % 2**256
+        if kind == "erc7201":
+            slot = int.from_bytes(keccak(slot.to_bytes(32))) >> 8 << 8
+        names[name] = slot
+    return names[name] + int(number(x.get("plus", 0)))
 
 
 def way(e, far, names):
@@ -421,24 +424,43 @@ def way(e, far, names):
 def ways(layout, places):
     """The entries for Lean and the places in them. A path stands there once for each word behind it that a table uses."""
     out, at, moved, names = [], {}, {}, {}
-    for i, e in enumerate(layout["entries"]):
+    entries = layout["entries"]
+    labels, orders = {}, {}
+    # Validate original indices before expansion. An invalid source index
+    # can be a valid index in the longer list of paths.
+    for name, place in places.items():
+        i = int(number(place["entry"]))
+        if i >= len(entries):
+            raise ValueError(f"{name} refers to missing layout entry {i}")
+        labels.setdefault(i, name)
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict) or len(e.keys() & {"scalar", "direct", "hashed", "steps"}) != 1:
+            raise ValueError(f"expected one kind of layout entry at {i}")
         if "steps" not in e:
             at[i] = len(out)
             out.append(entry({"scalar": [named(s, names) for s in e["scalar"]]} if "scalar" in e else e))
+            continue
+        if not isinstance(e["steps"], (list, tuple)):
+            raise ValueError(f"expected a list of steps in entry {i}")
+        for step in e["steps"]:
+            if not isinstance(step, dict) or len(step.keys() & {"map", "row", "field", "list", "hash"}) != 1:
+                raise ValueError(f"expected one operation per step in entry {i}")
+            if "map" in step:
+                if not isinstance(step["map"], str):
+                    raise ValueError(f"expected a mapping order in entry {i}")
+                orders.setdefault(step["map"], labels.get(i, f"entry {i}"))
     for name, p in places.items():
         i, far = int(number(p["entry"])), int(number(p["field"]))
-        if i in range(len(layout["entries"])) and "steps" in layout["entries"][i]:
-            if (i, far) not in at:
-                at[i, far] = len(out)
-                out.append(way(layout["entries"][i], far, names))
-            moved[name] = p | {"entry": at[i, far], "field": 0}
-        else:
-            moved[name] = p | {"entry": at.get(i, i)}
-    orders = {}     # each order with the first field that has it
-    for i, e in enumerate(layout["entries"]):
-        for s in e.get("steps", ()):
-            if "map" in s:
-                orders.setdefault(s["map"], next((name for name, p in places.items() if int(number(p["entry"])) == i), f"entry {i}"))
+        if i in at:
+            moved[name] = p | {"entry": at[i]}
+            continue
+        path = entries[i]
+        if "fields" in path and far >= int(number(path["fields"])):
+            raise ValueError(f"{name} refers to missing field {far} of layout entry {i}")
+        if (i, far) not in at:
+            at[i, far] = len(out)
+            out.append(way(path, far, names))
+        moved[name] = p | {"entry": at[i, far], "field": 0}
     for order, name in orders.items():
         if order not in ("key-slot", "slot-key"):
             raise ValueError(f"the mapping of {name} has the order {order!r}. There are key-slot, as in Solidity, and slot-key, as in Vyper")
@@ -1622,7 +1644,8 @@ def limits(parser, args):
 
 def build(source, package, limit, callees=(), first=False, clock=None, runs=None, address=None, example=None, scope=None, apart=False):
     if os.path.lexists(package):    # also a link that leads nowhere
-        raise FileExistsError(f"{package} exists")
+        free = next(x for n in itertools.count(2) if not os.path.lexists(x := package.with_name(f"{package.name}-{n}")))
+        raise FileExistsError(f"{package} exists, and a build never overwrites anything. Choose a new folder, for example {free}")
     package.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=package.parent, prefix=f".{package.name}-") as tmp:
         folder = Path(tmp) / "package"
@@ -1687,7 +1710,8 @@ def offspring(source, version, folder, callees, *options):
 
 def written(folder, out, second, text, example, reasons=None):
     """Writes what the compiler has made into FOLDER and returns the hints. REASONS says what an open proof has changed: `parted`
-    why no fields share a slot, and `stored` why the fields that only the constructor writes do not stand in the code."""
+    why no fields share a slot, and `stored` why the fields that only the constructor writes do not stand in the code. `long` says
+    which of both the length of the code has changed."""
     from backend.core import ir
     (folder / "creation.hex").write_text(f"0x{out.creation.hex()}\n")
     (folder / "runtime.hex").write_text(f"0x{out.runtime.hex()}\n")
@@ -1735,6 +1759,17 @@ def simpler(out, hints, exc):
     if fields:
         ways.append((tuple(fields), stored(fields)))
     return ways + ([(tuple(fields), parted | stored(fields))] if parted and fields else [])
+
+
+def lengthy(out):
+    """What the compiler does without because the code would be too long for the chain: the fields that only the constructor
+    writes and that have slots for this reason, and whether each field has a slot of its own."""
+    from backend.core import codegen, opt
+    from backend.core.hints import named
+    if not out.left:
+        return {}
+    fields = codegen.engraved(out.program, opt.Names()) if "fixed" in out.left else ()
+    return {"long": {"fields": sorted(named(out.program, *f) for f in fields), "apart": "packing" in out.left}}
 
 
 def changed(reasons):
@@ -1796,7 +1831,12 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         raise rejected from exc
     (folder / "source.hence").write_bytes(joined(source).encode())
     (folder / "abi.json").write_text(interface(source))
-    hints, kept, reasons = written(folder, out, second, text, example), (), {}
+    kept, reasons = (), lengthy(out)
+    hints = written(folder, out, second, text, example, reasons)
+    if reasons:
+        import core_explain     # it imports this file
+        for row in core_explain.lengthy(reasons):
+            print(f"{spec['name']}: {row}", file=sys.stderr, flush=True)
     try:
         try:
             limited = QUESTIONS if shares(out) or out.holes else 0
@@ -1812,6 +1852,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
                         raise exc from None
                     continue
                 print(f"{spec['name']}: {changed(reasons)}", file=sys.stderr, flush=True)
+                reasons = reasons | lengthy(out)
                 hints = written(folder, out, *rest, example, reasons)
                 try:
                     # only the last attempt tells the user what is open, so each other one ends at the first open condition
@@ -1825,7 +1866,7 @@ def made(source, folder, limit, callees, first, clock, runs, address, example, s
         if "parted" in reasons:
             report["storage"]["apart"] = reasons["parted"]["methods"]
         report["storage"] |= reasons
-        if not apart and "parted" not in reasons and (closer := share.closer(out.program, codegen.Options(packing=True, stored=kept), spec)):
+        if not apart and "parted" not in reasons and "packing" not in out.left and (closer := share.closer(out.program, codegen.Options(packing=True, stored=kept, fixed=bool(out.holes)), spec)):
             placed([at for row in closer for at in row["limits"]], version["files"])
             report["storage"]["closer"] = closer
         if apart:
@@ -1911,6 +1952,8 @@ def main(argv=None, command=None):
                              "'{\"arguments\": [1, 2], \"value\": 0, \"sender\": 3735928559, \"time\": 1800000000}'")
     parser.add_argument("--tactics", choices=("compiled", "interpreted"),
                         help="default: compiled. The other way is several times slower")
+    parser.add_argument("--show-proof", action="store_true",
+                        help="also print what was open in the proof, in the words of Lean, where an example shows what is wrong")
     if command is None:
         parser.add_argument("--since", type=Path, metavar="PACKAGE", help="verify, for tests: leave out the paths that this package of the same source has as well")
         parser.add_argument("--only", metavar="METHOD", help="for tests: leave out all other methods, for example 'pay(address,uint256)'")
@@ -1958,7 +2001,7 @@ def main(argv=None, command=None):
     except Rejected as exc:
         if args.action == "verify" and exc.reason == "condition":
             undated(exc.open, json.loads(specification(args.source.resolve())), args.clock)
-        print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc)))
+        print(json.dumps(refusal(exc), ensure_ascii=False) if args.json else "\n".join(text().rejection(exc, args.show_proof)))
         return 3
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{name}: {exc}", file=sys.stderr)

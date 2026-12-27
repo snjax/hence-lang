@@ -68,76 +68,56 @@ theorem Ledger.sum {me token : Address} : ∀ {xs : List (Request × Reply)} {n 
       rw [Request.gets_earned e (named _ List.mem_cons_self e)]; omega
     · next e => have := h.sum rest; rw [Request.gets_other e]; omega
 
-variable {ι : Type} [DecidableEq ι] {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} {busy : List ι} {s t : ι → State} {cs : List (ι × Call)}
+variable {ι : Type} [DecidableEq ι] {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} {busy : List ι} {s t : ι → State} {cs ls : List (ι × Call)}
   [M : ∀ i, Model (p i)]
 
 omit [DecidableEq ι] in
 private theorem guarded {j : ι} {k : Nat} {balance : (M j).State → Address → Nat} {safe : (M j).State → Address → Prop} {used : List String}
-    (law : Guards (p j) balance safe used) {s t : State} {cs : List Call} (run : Run (p j) (me j) s cs t) (valid : Valid (p j) s) (start : safe ((M j).view s) k) :
-    ∀ xs : List Act, (∀ x ∈ xs, x.request.method ∈ used ∧ x.request.Named) → xs.length = (cs.filter (·.ctx.sender = k)).length →
-      (∀ q ∈ xs.zip (cs.filter (·.ctx.sender = k)), q.1.Same q.2) → (∀ x ∈ xs, x.request.to = some (me j)) →
+    (law : Guards (p j) balance safe used) {xs : List Act} {s t : State} {cs : List Call} (run : Worked (p j) (me j) k xs s cs t) (valid : Valid (p j) s)
+    (start : safe ((M j).view s) k) (asks : ∀ x ∈ xs, x.request.method ∈ used ∧ x.request.Named) :
       safe ((M j).view t) k ∧ Ledger k (me j) (xs.map Act.said) (balance ((M j).view s) k) (balance ((M j).view t) k) := by
   induction run with
-  | nil => intro xs _ len _ _; cases xs with | nil => exact ⟨start,Nat.le_refl _⟩ | cons => cases len
-  | @cons s t c cs fits rest ih =>
+  | nil => exact ⟨start,Nat.le_refl _⟩
+  | @other xs s t c cs fits free _ ih =>
+    have ⟨after,_⟩ := fits.step valid
+    have ⟨safe',up⟩ : safe ((M j).view c.result.state) k ∧ balance ((M j).view s) k ≤ balance ((M j).view c.result.state) k := free.elim
+      (law _ _ _ _ _ _ _ ((M j).valid valid) ((M j).valid after) (fits.answers valid) k start).1 fun e => by rw [e]; exact ⟨start,Nat.le_refl _⟩
+    have ⟨last,more⟩ := ih after safe' asks
+    exact ⟨last,more.lower up⟩
+  | @asked x xs s t c cs to fits e call _ ih =>
     have ⟨after,_⟩ := fits.step valid
     have ans := fits.answers valid
-    have ⟨free,mine⟩ := law _ _ _ _ _ _ _ ((M j).valid valid) ((M j).valid after) ans k start
-    intro xs asks len calls to
-    by_cases e : c.ctx.sender = k
-    · simp only [List.filter_cons,e,decide_true,ite_true] at len calls
-      cases xs with
-      | nil => cases len
-      | cons x xs =>
-        have call := calls (x,c) (by simp)
-        have name : c.method = x.request.method := by rw [← Request.input_name,call.input]
-        have args : c.input.args = x.request.args := by rw [← call.input]; cases x.request <;> rfl
-        have ⟨known,named⟩ := asks x List.mem_cons_self
-        have ⟨safe',told,one⟩ := mine e (name ▸ known)
-        have ⟨last,more⟩ := ih after safe' xs (fun y m => asks y (List.mem_cons_of_mem _ m)) (by simpa using len)
-          (fun q m => calls q (by simp [m])) (fun y m => to y (List.mem_cons_of_mem _ m))
-        refine ⟨last,?_⟩
-        rw [name,args] at one told
-        have said : x.said = (x.request,.returned c.result.values) := by rw [Act.said,call.answer]
-        rw [List.map_cons,said]
-        unfold Ledger
-        rw [ite_eq_left (to x List.mem_cons_self)]
-        exact ⟨_,_,Nat.le_refl _,fun a b => congrArg Reply.returned (told a b),one,more⟩
-    · simp only [List.filter_cons,e,decide_false,Bool.false_eq_true,ite_false] at len calls
-      have ⟨safe',up⟩ := free e
-      have ⟨last,more⟩ := ih after safe' xs asks len calls to
-      exact ⟨last,more.lower up⟩
+    have ⟨_,mine⟩ := law _ _ _ _ _ _ _ ((M j).valid valid) ((M j).valid after) ans k start
+    have name : c.method = x.request.method := by rw [← Request.input_name,call.input]
+    have args : c.input.args = x.request.args := by rw [← call.input]; cases x.request <;> rfl
+    have ⟨known,_⟩ := asks x List.mem_cons_self
+    have ⟨safe',told,one⟩ := mine e (name ▸ known)
+    have ⟨last,more⟩ := ih after safe' fun y m => asks y (List.mem_cons_of_mem _ m)
+    refine ⟨last,?_⟩
+    rw [name,args] at one told
+    have said : x.said = (x.request,.returned c.result.values) := by rw [Act.said,call.answer]
+    rw [List.map_cons,said]
+    unfold Ledger
+    rw [ite_eq_left to]
+    exact ⟨_,_,Nat.le_refl _,fun a b => congrArg Reply.returned (told a b),one,more⟩
 
-/-- `owes` of the contract `i` stays covered by its balance at `j`, if every call of `i` keeps it covered while its requests are answered. -/
-theorem Turns.covered {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = true) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them) {balance : (M j).State → Address → Nat}
-    {safe : (M j).State → Address → Prop} {used : List String} (law : Guards (p j) balance safe used) {J : (M i).State → Prop} {owes : (M i).State → Int}
-    (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → c.self = me i → c.sender ≠ me i → J a →
+/-- `Backed` relates the state of the contract `i` to its balance at `j`, and a higher balance is never worse. It stays true, if every call of
+    `i` keeps it while its requests are answered. It can say something about each finite group of users, which no single number does. -/
+theorem Turns.backed {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = true) (inj : ∀ i j, me i = me j → i = j) (mine : ∀ i, me i ∈ them) {balance : (M j).State → Address → Nat}
+    {safe : (M j).State → Address → Prop} {used : List String} (law : Guards (p j) balance safe used) {J : (M i).State → Prop} {Backed : (M i).State → Nat → Prop}
+    (more : ∀ a n m, n ≤ m → Backed a n → Backed a m)
+    (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → Called (me i) c xs → J a →
       J b ∧ (∀ x ∈ xs, x.request.to = some (me j) → x.request.method ∈ used ∧ x.request.Named) ∧
-      ∀ n m, Ledger (me i) (me j) (xs.map fun x => (x.request,x.reply)) n m → owes a ≤ n → owes b ≤ m)
-    (h : Turns p me them busy s cs t) (free : i ∉ busy) (vi : Valid (p i) (s i)) (vj : Valid (p j) (s j)) (start : safe ((M j).view (s j)) (me i))
-    (known : J ((M i).view (s i))) (first : owes ((M i).view (s i)) ≤ balance ((M j).view (s j)) (me i)) :
-    safe ((M j).view (t j)) (me i) ∧ J ((M i).view (t i)) ∧ owes ((M i).view (t i)) ≤ balance ((M j).view (t j)) (me i) := by
+      ∀ n m, Ledger (me i) (me j) (xs.map fun x => (x.request,x.reply)) n m → Backed a n → Backed b m)
+    (h : Turns p me them busy s cs ls t) (free : i ∉ busy) (vi : Valid (p i) (s i)) (vj : Valid (p j) (s j)) (start : safe ((M j).view (s j)) (me i))
+    (known : J ((M i).view (s i))) (first : Backed ((M i).view (s i)) (balance ((M j).view (s j)) (me i))) :
+    safe ((M j).view (t j)) (me i) ∧ J ((M i).view (t i)) ∧ Backed ((M i).view (t i)) (balance ((M j).view (t j)) (me i)) := by
   induction h with
   | nil => exact ⟨start,known,first⟩
-  | @cons busy s t u inner rest k c notBusy fits caller meanwhile _ matched _ ih ih' =>
+  | @cons busy s t u inner _ rest _ k c _ fits alone caller meanwhile _ matched _ ih ih' =>
     by_cases e : k = i
     · subst e
       have ⟨after,step⟩ := fits.step vi
-      have own := meanwhile.own
-      have ⟨len,calls⟩ := pairs_of (j := j) inj matched.1 matched.2 (fun d m => own d (List.mem_filter.mp m).1)
-        (meanwhile.hear agree fits (fun x m => (List.mem_filter.mp m).1) fun d m => (List.mem_filter.mp m).1)
-      have pre : (c.acts.filter fun x => x.request.to.any (them.contains ·)).filter (·.request.to = some (me j)) = c.acts.filter (·.request.to = some (me j)) := by
-        rw [List.filter_filter]
-        refine List.filter_congr fun x _ => ?_
-        by_cases e : x.request.to = some (me j)
-        · simp only [e,decide_true,Bool.true_and]; simpa using mine j
-        · simp [e]
-      have post : ∀ ds : List (ι × Call), only j (ds.filter fun d => d.2.ctx.sender = me k) = (only j ds).filter (·.ctx.sender = me k) := by
-        intro ds
-        induction ds with
-        | nil => rfl
-        | cons d ds ih => by_cases a : d.1 = j <;> by_cases b : d.2.ctx.sender = me k <;> simp_all [only]
-      rw [pre,post] at len calls
       have other : c.ctx.sender ≠ me k := fun x => by
         obtain ⟨l,m,y⟩ := caller (x ▸ mine k)
         have := inj _ _ (x.symm.trans y)
@@ -145,10 +125,10 @@ theorem Turns.covered {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = 
         cases busy with
         | nil => cases m
         | cons b bs => cases m; exact free List.mem_cons_self
-      have ⟨known',asked,pays⟩ := asks _ _ _ _ _ ((M k).valid vi) ((M k).valid after) step fits.self other known
+      have ⟨known',asked,pays⟩ := asks _ _ _ _ _ ((M k).valid vi) ((M k).valid after) step ⟨fits.real,fits.self,other,fits.windows alone⟩ known
       have to : ∀ x ∈ c.acts.filter (·.request.to = some (me j)), x.request.to = some (me j) := fun x m => of_decide_eq_true (List.mem_filter.mp m).2
-      have ⟨safe',one⟩ := guarded law (meanwhile.run j) vj start _
-        (fun x m => asked (x.seen (M k).view) (List.mem_map.mpr ⟨x,(List.mem_filter.mp m).1,rfl⟩) (to x m)) len calls to
+      have ⟨safe',one⟩ := guarded law (meanwhile.heard agree inj mine fits matched) vj start
+        (fun x m => asked (x.seen (M k).view) (List.mem_map.mpr ⟨x,(List.mem_filter.mp m).1,rfl⟩) (to x m))
       have skip : ∀ (xs : List Act) (n m : Nat), Ledger (me k) (me j) ((xs.filter (·.request.to = some (me j))).map Act.said) n m →
           Ledger (me k) (me j) (xs.map Act.said) n m := by
         intro xs
@@ -177,7 +157,7 @@ theorem Turns.covered {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = 
       have go := ih' free
       by_cases f : k = j
       · subst f
-        have quiet := (meanwhile.waits k List.mem_cons_self).1
+        have quiet := meanwhile.waits k List.mem_cons_self
         have other : c.ctx.sender ≠ me i := fun x => by
           obtain ⟨l,m,y⟩ := caller (x ▸ mine i)
           have := inj _ _ (x.symm.trans y)
@@ -189,7 +169,7 @@ theorem Turns.covered {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = 
         have ⟨safe2,up⟩ := (law _ _ _ _ _ _ _ ((M k).valid vj) ((M k).valid after) (fits.answers vj) (me i) start).1 other
         rw [quiet] at first1
         simp only [ni,ite_true,ite_false] at go
-        exact go vi1 after safe2 known1 (by omega)
+        exact go vi1 after safe2 known1 (more _ _ _ up first1)
       · have nj : ¬ j = k := Ne.symm f
         simp only [ni,nj,ite_false] at go
         exact go vi1 vj1 safe1 known1 first1
@@ -197,16 +177,27 @@ theorem Turns.covered {i j : ι} (ne : i ≠ j) (agree : hearsAll (p i) (p j) = 
 namespace Together
 variable [Family p]
 
+/-- **`Backed` relates what the contract `i` owes to its balance at the token `j`, and it holds in every history of the two and all others with
+    them.** Debts that no field adds up are stated for each finite group of users, see `covered` for a debt that is one number. -/
+theorem backed (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {safe : (M j).State → Address → Prop} {used : List String}
+    (law : Guards (p j) balance safe used) {J : (M i).State → Prop} {Backed : (M i).State → Nat → Prop} (more : ∀ a n m, n ≤ m → Backed a n → Backed a m)
+    (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → Called (h.me i) c xs → J a →
+      J b ∧ (∀ x ∈ xs, x.request.to = some (h.me j) → x.request.method ∈ used ∧ x.request.Named) ∧
+      ∀ n m, Ledger (h.me i) (h.me j) (xs.map fun x => (x.request,x.reply)) n m → Backed a n → Backed b m)
+    (start : safe (h.life j).start (h.me i)) (known : J (h.life i).start) (first : Backed (h.life i).start (balance (h.life j).start (h.me i)))
+    (agree : hearsAll (p i) (p j) = true := by hears) : Backed (h.life i).now (balance (h.life j).now (h.me i)) :=
+  (h.turns.elim fun _ turns => turns.backed ne agree (fun _ _ => h.me_inj) h.mem_family law more asks nofun ((h.life i).birth (M := M i)).1 ((h.life j).birth (M := M j)).1 start known first).2.2
+
 /-- **What the contract `i` owes is covered by its balance at the token `j`, in every history of the two and all others with them.** It
     speaks of the moments between two calls from outside. `J` is what the contract knows of its tokens. -/
 theorem covered (h : Together p) {i j : ι} (ne : i ≠ j) {balance : (M j).State → Address → Nat} {safe : (M j).State → Address → Prop} {used : List String}
     (law : Guards (p j) balance safe used) {J : (M i).State → Prop} {owes : (M i).State → Int}
-    (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → c.self = h.me i → c.sender ≠ h.me i → J a →
+    (asks : ∀ a c m xs b, (M i).Valid a → (M i).Valid b → (M i).Step a c m xs b → Called (h.me i) c xs → J a →
       J b ∧ (∀ x ∈ xs, x.request.to = some (h.me j) → x.request.method ∈ used ∧ x.request.Named) ∧
       ∀ n m, Ledger (h.me i) (h.me j) (xs.map fun x => (x.request,x.reply)) n m → owes a ≤ n → owes b ≤ m)
     (start : safe (h.life j).start (h.me i)) (known : J (h.life i).start) (first : owes (h.life i).start ≤ balance (h.life j).start (h.me i)) (agree : hearsAll (p i) (p j) = true := by hears) :
     owes (h.life i).now ≤ balance (h.life j).now (h.me i) :=
-  (h.turns.covered ne agree (fun _ _ => h.me_inj) h.mem_family law asks nofun ((h.life i).birth (M := M i)).1 ((h.life j).birth (M := M j)).1 start known first).2.2
+  h.backed ne law (Backed := fun a n => owes a ≤ n) (fun _ _ _ le b => Int.le_trans b (Int.ofNat_le.mpr le)) asks start known first agree
 
 end Together
 
@@ -290,7 +281,42 @@ elab "write_out" x:ident : tactic => withMainContext do
       let some (_,l,r) := t.eq? | return false
       return l.getAppArgs.any (·.isFVarOf b) && !(r.containsFVar b)
     if ok then out := out.push (← Term.exprToSyntax d.toExpr)
-  evalTactic (← `(tactic| simp only [$[$out:term],*]))
+  evalTactic (← `(tactic| try simp only [$[$out:term],*]))
+/-- The states between the one before the call and the one after it: each field stands as an equation. The first state of the context is the one
+before the call, and `b` is the one after it. What is said of such a state is said of what the equations give, and the state goes. -/
+private partial def join_states (g : MVarId) (read : List FVarId := []) : MetaM MVarId := g.withContext do
+  let decls := (← getLCtx).decls.toList.reduceOption.filter (!·.isImplementationDetail)
+  let states ← decls.filterM fun d => return (← instantiateMVars d.type).getAppFn matches .const (.str _ "State") _
+  let some t := states.tail.find? (fun d => d.userName != `b && !read.contains d.fvarId) | return g
+  let says ← decls.filterM fun d => do
+    unless ← isProp d.type do return false
+    forallTelescope (← instantiateMVars d.type) fun _ e => do
+      let some (_,l,r) := e.eq? | return false
+      return l.getAppFn.isConst && l.getAppArgs[0]? == some t.toExpr && !r.containsFVar t.fvarId
+  let mut thms : SimpTheorems := {}
+  for d in says do thms ← thms.add (.fvar d.fvarId) #[] d.toExpr
+  let mut others := #[]
+  for d in decls do
+    if !says.any (·.fvarId == d.fvarId) && (← isProp d.type) && (← instantiateMVars d.type).containsFVar t.fvarId then others := others.push d.fvarId
+  let ctx ← Simp.mkContext (config := {failIfUnchanged := false}) (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+  -- That the state is a valid one says nothing about the balance.
+  let (valid,rest) := others.partition fun h => decls.any fun d => d.fvarId == h && d.type.getAppFn matches .const (.str _ "Valid") _
+  let (some (_,g₁),_) ← simpGoal g ctx (fvarIdsToSimp := rest) | return g
+  let mut g := g₁
+  for h in valid do g ← g.tryClear h
+  for d in says.reverse do g ← g.tryClear d.fvarId
+  join_states (← g.tryClear t.fvarId) (t.fvarId :: read)
+
+/-- Nobody came in while the call waited, so the state that it found afterwards is the one that it had left: `windows` says so, and
+then only the state before the call and the one after it remain. -/
+elab "close_windows" : tactic => do
+  let one := mkIdent `one; let windows := mkIdent `windows
+  evalTactic (← `(tactic| (
+    try simp only [Spec.Quiet, List.forall_mem_cons, List.forall_mem_nil, List.not_mem_nil, false_implies, implies_true, and_true, true_and,
+      Option.some.injEq, reduceCtorEq, forall_eq'] at $windows:ident
+    repeat (obtain ⟨$one:ident,$windows:ident⟩ := $windows; subst $one:ident)
+    try subst $windows:ident)))
+  liftMetaTactic1 fun g => join_states g
 /-- Forgets all other facts. -/
 elab "keep_only" x:ident : tactic => liftMetaTactic1 fun g => g.withContext do
   let mut g := g
@@ -325,15 +351,18 @@ elab "note_apart " x:ident : tactic => withMainContext do
     try evalTactic (← `(tactic| (have $differ := $one; simp only [$x:ident] at $differ:ident; replace $x := And.intro $x $differ)))
     catch _ => saved.restore
 
+/-- The specification whose steps a statement is about. -/
+def stepOf (goal : Lean.Expr) : TacticM Name :=
+  match goal.find? fun e => e.constName?.any fun n => n matches .str _ "Valid" with
+  | some (.const (.str root _) _) => if root == ``Spec || root == ``Spec.Model then importOf goal else pure root
+  | _ => importOf goal
+
 /-- Proves for the contract that no call raises what it owes by more than its requests bring in. `known` is what it knows of its tokens,
 which it never changes: equations and inequations between addresses. What the invariants of the source say about them need not stand there. -/
 elab "covers_law" : tactic => withGoals <| withMainContext do
-  let goal ← instantiateMVars (← getMainTarget)
-  let id := mkIdent (← match goal.find? fun e => e.constName?.any fun n => n matches .str _ "Valid" with
-    | some (.const (.str root _) _) => if root == ``Spec || root == ``Spec.Model then importOf goal else pure root
-    | _ => importOf goal)
+  let id := mkIdent (← stepOf (← instantiateMVars (← getMainTarget)))
   let known := mkIdent `known; let b := mkIdent `b; let apart := mkIdent `apart; let paid := mkIdent `paid
-  evalTactic (← `(tactic| intro a c m xs $b $(mkIdent `valid) _ $(mkIdent `step) $(mkIdent `own) $(mkIdent `stranger) $known))
+  evalTactic (← `(tactic| rintro a c m xs $b $(mkIdent `valid):ident _ $(mkIdent `step):ident ⟨$(mkIdent `real),$(mkIdent `own),$(mkIdent `stranger),$(mkIdent `windows)⟩ $known))
   -- The claim is given by functions of the state.
   liftMetaTactic1 fun g => g.withContext do
     let known ← getLocalDeclFromUserName `known
@@ -346,7 +375,7 @@ elab "covers_law" : tactic => withGoals <| withMainContext do
   liftMetaTactic1 fun g => g.withContext do
     let mut g := g
     for d in (← getLCtx).decls.toList.reduceOption.reverse do
-      unless d.isImplementationDetail || before.contains d.fvarId || d.userName == `apart do g ← g.tryClear d.fvarId
+      unless d.isImplementationDetail || before.contains d.fvarId || d.userName == `apart || d.userName == `windows do g ← g.tryClear d.fvarId
     return g
   evalTactic (← `(tactic| each_step $(mkIdent `step)))
   let mut says := #[]
@@ -354,6 +383,7 @@ elab "covers_law" : tactic => withGoals <| withMainContext do
   for way in ← getGoals do
     let name := match ← way.getTag with | .str _ m => m | _ => "a call"
     let ok ← closes way (← `(tactic| (
+      close_windows
       refine ⟨?_,?_,?_⟩
       · write_out $b; exact $known
       · keep_only $apart
