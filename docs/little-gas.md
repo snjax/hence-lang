@@ -32,7 +32,7 @@ constructor  at most 23,055 gas
 deposit(uint256)  at most 44,464 gas
 ```
 
-Without the invariant and the two `require` the vault does the same for every real amount. But its code is more than seven times as long:
+Removing the invariant and both `require` checks lets the vault accept larger amounts. The constructor gas bound rises more than sevenfold.
 
 <!-- hence verified
 contract Vault {
@@ -49,9 +49,9 @@ contract Vault {
 }
 -->
 ```text build
-constructor  at most 171,194 gas
+constructor  at most 164,388 gas
 …
-deposit(uint256)  at most 72,995 gas
+deposit(uint256)  at most 73,020 gas
 ```
 
 **A limit is a part of the contract.** A call beyond it reverts, also one that pays back a debt. So choose a number far above every real amount, such as 2^112 for a token with 18 decimals. Write it as an invariant, so that every method can use it, and as a `require` above the formula.
@@ -93,9 +93,9 @@ contract Quote {
 }
 -->
 ```text build
-constructor  at most 157,182 gas
+constructor  at most 156,782 gas
 …
-receives(uint256,uint256,uint256)  at most 6,133 gas
+receives(uint256,uint256,uint256)  at most 6,134 gas
 ```
 
 **The cheaper contract refuses calls that the other one answers,** and the report names both conditions as reasons to revert. As long as the reserves and the amount are below 2^112, no call is refused. In the whole market such limits saved 257,354 gas for the deployment and 23,383 in the 27 calls of our test. The market in our examples keeps the promise.
@@ -219,7 +219,7 @@ contract Door {
 }
 -->
 ```text build
-constructor  at most 58,576 gas
+constructor  at most 50,964 gas
 ```
 
 In a small contract with four reasons, each text of 16 characters added about 6,400 gas to the constructor, each one of 32 about 9,200, each one of 64 about 16,400, and each named error about 2,900. So keep a text short, if you want one.
