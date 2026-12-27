@@ -150,6 +150,8 @@ A signal other than Ctrl-C gives 128 and the number of the signal.
 | `created/` | The packages of the contracts that this one creates, if there are any |
 | `library/` | The package of the library, if you built with `--library` |
 
+[After Verified](after-verified.md) shows how to deploy a package, test it and check what stands on the chain.
+
 ### Fields in the code
 
 A field that only the constructor sets can stand in the code, see [State](reference/state.md#constructor). In these places `runtime.hex` has zeros, or it ends before them, because the values are known only when the contract is created.

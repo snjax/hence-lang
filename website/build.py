@@ -37,7 +37,7 @@ SECTIONS = {
         "docs/limits.md": "Limits", "docs/words.md": "Index of words"},
     "Checking a specification": {"docs/checking/index.md": "Overview", "docs/checking/properties.md": "Properties", "docs/checking/theorems.md": "Theorems",
                                  "docs/existing-code.md": "Existing contracts"},
-    "Tools": {"docs/cli.md": "Commands", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
+    "Tools": {"docs/cli.md": "Commands", "docs/after-verified.md": "After Verified", "docs/messages.md": "Messages", "docs/troubleshooting.md": "Troubleshooting", "docs/gas.md": "Gas"},
     "Examples": {"docs/incidents.md": "DeFi incidents",
                  "docs/amm.md": "Balancer and Bunny"},
     "The beta": {"docs/beta.md": "State of the beta", "BETA.1.md": "Release notes and limits", "docs/trust.md": "What you have to trust",

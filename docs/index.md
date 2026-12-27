@@ -79,6 +79,8 @@ The static call means that another contract called `allocate` from a `view` of i
 
 The bytecode is in `creation.hex` and `runtime.hex`, and the interface in `abi.json`. Whoever receives the package runs `verify` with their own copy of the source. Nothing else in the package has to be trusted.
 
+[After Verified](after-verified.md) shows how to deploy a package, test it and check what stands on the chain.
+
 ## Follow a call
 
 | Request | Free | Reserved | Fees | Outcome |
