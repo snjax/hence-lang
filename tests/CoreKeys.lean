@@ -9,12 +9,12 @@ private def source := "contract Fees {
   enum Coin { Gold, Silver, Copper }
   state fee: UInt[Coin]
   state last: Coin
-  relation paid(address, Coin): UInt
+  relation given(address, Coin): UInt
   external put(c: Coin, n: UInt) {
     let d = if n > 7 then c else last
     fee[d] = n
     last = d
-    paid(caller, d) += n
+    given(caller, d) += n
   }
 }"
 
