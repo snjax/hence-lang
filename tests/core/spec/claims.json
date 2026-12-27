@@ -777,6 +777,9 @@
  "tests/core/small/CreditLines.hence": [
   "13 proved"
  ],
+ "tests/core/small/CreditLinesLoose.hence": [
+  "13 refuted"
+ ],
  "tests/core/small/DebtAbovePledge.hence": [
   "6 proved",
   "7 proved",
