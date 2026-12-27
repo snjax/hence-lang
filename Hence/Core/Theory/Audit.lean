@@ -547,6 +547,9 @@ def deploy (name certificate : Name) : MetaM (Except String Expr) := do
     | return .error "others can call it while it waits (`during`). To know from its storage what they did, the source has to show that every key \
         of a table is below 2^256. A key like count + 1 can be larger. Declare count as uint256 and store the number first (`let id = count + 1`, `count = id`), \
         or give count a smaller type"
+  let traced := mkApp (mkConst ``Package.traced) P
+  let .ok (.const ``Bool.true _) := Kernel.whnf (← getEnv) {} traced
+    | return .error "the histories of the theorem do not know all calls of such a package"
   let type := mkAppN (mkConst ``Package.Obeys) #[P,init,need,others,says]
   let traced ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq traced (mkConst ``Bool.true))
   let proof ← mkAppOptM ``Open.Certificate.obeys #[P,init,need,others,mkConst (certificate ++ `guarantee ++ `certified),traced,says,mkConst name]

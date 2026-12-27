@@ -19,6 +19,11 @@ open World.Execution Storage Sound
     says which state others have left behind. -/
 def Spec.traced (p : Core.Spec) : Bool := p.shut || p.worded
 
+/-- Whether a life can say all that happens to the contract, see `Certificate.tells`. Every condition on such a package stands here. -/
+def Package.traced (P : Package) : Bool := P.spec.traced
+
+theorem Package.traced_spec {P : Package} (h : P.traced = true) : P.spec.traced = true := h
+
 /-- The states that others see have only words as keys. For a contract that lets nobody in it does not matter. -/
 def Phase.Worded (p : Core.Spec) (φ : Phase) : Prop := p.shut = false → ∀ s, φ.state? = some s → Spec.Worded s
 

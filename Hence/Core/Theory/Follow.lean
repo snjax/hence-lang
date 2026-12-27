@@ -688,7 +688,7 @@ private theorem Split.note {P : Package} {p q : Process} {vs : List Talk} {g : L
     · exact .cons (g := []) rfl h
     · exact h
 
-theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.spec.traced = true) {static : Bool} {l : List Deed} {w v : Chain}
+theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.traced = true) {static : Bool} {l : List Deed} {w v : Chain}
     {steps : Steps cs asked static w l v} {g : List Lasted} (h : steps.Keeps a g) (clear : Clear asked a C l) :
     blockTime v.state = blockTime w.state ∧ (∀ x ∈ w.ours, x ∈ v.ours) ∧ Goes asked a C w.ours w.state (account a w.state) g v.ours v.state := by
   have solid := cert.code C known
@@ -731,7 +731,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
         rw [none_]
         exact .refl (here_next solid act ne)
       · rw [ite_eq_right failed]
-        refine .add (here_next solid act ne) (fun _ m same here => ?_) ⟨And.left,fun e => ⟨e,failed⟩⟩ (fun same own => ?_) traced
+        refine .add (here_next solid act ne) (fun _ m same here => ?_) ⟨And.left,fun e => ⟨e,failed⟩⟩ (fun same own => ?_) (Package.traced_spec traced)
         · subst same
           cases m with
           | none => rfl
@@ -803,7 +803,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
       intro one
       have same : D = C := one D (own ▸ kept _ mem)
       subst same
-      exact visited (cert.determined D known) traced clear there own mem ok kept time (fun one => split_ own one (own ▸ mem)) one
+      exact visited (cert.determined D known) (Package.traced_spec traced) clear there own mem ok kept time (fun one => split_ own one (own ▸ mem)) one
     · rw [show Visit.outer a ⟨D,j,r,f,vs,true,b⟩ g = g from ite_eq_right own]
       rw [prior_foreign own]
       exact goes own
@@ -857,7 +857,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
     | done k q flow logs ready =>
       have ⟨others,_,_,later,_⟩ := birth_world (cert.alone D step.known) step.lawful made
       refine ⟨time.trans (later.trans step.drift.time),fun x m => kept x (List.mem_cons_of_mem _ m),
-        .trans (.add (fun _ m here => ?_) (fun _ m same here => ?_) ⟨And.left,fun e => ⟨e,_,rfl⟩⟩ (fun same own => ?_) traced) kept goes⟩
+        .trans (.add (fun _ m here => ?_) (fun _ m same here => ?_) ⟨And.left,fun e => ⟨e,_,rfl⟩⟩ (fun same own => ?_) (Package.traced_spec traced)) kept goes⟩
       · by_cases same : a = o.me
         · cases m with
           | none => exact ⟨later.trans (drift _ _ here).1,here.2⟩
@@ -874,7 +874,7 @@ theorem Steps.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.packag
   · exact fun _ _ _ ih clear => ih clear.right
 
 /-- Between two transactions the block time can grow, and the contract rests. -/
-theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.spec.traced = true) {l : List Deed} {w v : Chain}
+theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.package.traced = true) {l : List Deed} {w v : Chain}
     {past : Forward cs asked w l v} {g : List Lasted} (h : past.Keeps a g) (clear : Clear asked a C l) :
     (∀ x ∈ w.ours, x ∈ v.ours) ∧ ((∀ D, (a,D) ∈ v.ours → D = C) → ∀ m, Rest m →
       Here asked a C (blockTime w.state) w.ours w.state (account a w.state) m →
@@ -899,7 +899,7 @@ theorem Forward.goes (cert : Certificate cs) (known : C ∈ cs) (traced : C.pack
     exact ⟨n',rests',.next later lead rests (time ▸ ages),there'⟩
 
 /-- Every contract of a closed group has a life that tells what has happened to it. -/
-theorem Certificate.tells (cert : Certificate cs) (traced : C.package.spec.traced = true) {j : State} {l : List Deed} {w : Chain}
+theorem Certificate.tells (cert : Certificate cs) (traced : C.package.traced = true) {j : State} {l : List Deed} {w : Chain}
     (past : Forward cs asked ⟨j,[]⟩ l w) (safe : ¬ Collides H (risk cs) asked) {G : Group} (closed : Closed asked l G) (mem : (a,C) ∈ w.ours)
     (inside : G a C) {g : List Lasted} (kept : past.Keeps a g) :
     ∃ h : Spec.Life C.package.spec, h.me = a.val ∧ C.package.At asked (account a w.state) (.idle h.state) ∧ C.package.Tells asked h g := by
