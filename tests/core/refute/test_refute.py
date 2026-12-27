@@ -295,6 +295,23 @@ def solved():
         return "counterexample" in row and shows in row["text"]
     return code == 0 and len(rows) == len(SOLVED) and all(good(name,says) for name,(_,_,_,says) in SOLVED.items()), out
 
+def advised():
+    """The search begins with a creation that it is told, if it goes through. One that does not fit is no beginning."""
+    out = ""
+    with tempfile.TemporaryDirectory() as root:
+        (source := Path(root)/"Only.hence").write_text("contract Only {\n  state calls: UInt\n  constructor(a: address, n: uint256) {\n    require a != caller && n < 2^40 && n * n % 1000000007 == 2\n  }\n  external go() { calls += 1 }\n}\n")
+        for told, says in (f"{2**155} 0 1800000000 {2**151} 59713600","counterexample"), (f"{2**155} 0 1800000000 {2**151} 59713601;5 0;x","no call of the constructor of Only succeeded"), ("","no call of the constructor of Only succeeded"):
+            code, more = lean(f'''{taking(source,"C")}
+theorem few (h : Life C.spec) : h.now.calls = 0 := sorry
+set_option hence.refute.jobs 1
+set_option hence.refute.seconds 3
+set_option hence.refute.creations "{told}"
+hence_refute "few"
+''')
+            out += more
+            if says not in more: return False, f"{told}: {out}"
+    return True, out
+
 def itself():
     """The constructor takes no address but that of the contract. A call to itself with ether then moves nothing, and `poke` counts it all the same."""
     with tempfile.TemporaryDirectory() as folder:
@@ -364,7 +381,7 @@ p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDesc
 p.add_argument("names",nargs="*"); p.add_argument("--jobs",type=int,default=2)
 p.add_argument("--seeds",type=int,default=0,help="measure: each false statement with so many seeds")
 a = p.parse_args()
-tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders),("solved",solved),("itself",itself),("beside",beside)]
+tests = [(f"{s} {c}",lambda x=(s,c,f): case(*x)) for s,c,f in CASES]+[("premises",premises),("endless",endless),("reached",reached),("nested",nested),("founded",founded),("founders",founders),("solved",solved),("advised",advised),("itself",itself),("beside",beside)]
 tests += [(f"invariants of {s.split('/')[-1]}{', changed' if c else ''}",lambda x=(s,c,t): rules(*x)) for s,c,t in RULES]
 tests += [(f"together {x[0]}{'' if x[2] else ', true'}",lambda x=x: joint(*x)) for x in JOINT]
 tests += [(f"step {x[0]}",lambda x=x: step(*x)) for x in STEPS]

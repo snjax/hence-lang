@@ -325,6 +325,15 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
         if let some c := {x with args := x.args.set i place}.course p place then out := out.push c
   return (out,lost)
 
+/-- Creations that are said to succeed, such as the example in the report of a package: creator, ether, time and arguments of each. They are
+played like every guess, so one that does not fit this contract is no beginning. -/
+def advised (p : Core.Spec) (text : String) : Array Course := (text.splitOn ";").toArray.filterMap fun x => do
+  let creator :: paid :: time :: args ← (x.splitOn " ").mapM (·.toNat?) | none
+  if creator = 0 || creator ≥ 2^160 || paid ≥ 2^256 || time ≥ 2^64 then none else
+  let others := ((flat p.creation.inputs).zip args).filterMap fun (s,a) => if s.ty == .address then some a else none
+  let purse := purses ++ (others.filter fun a => a != 0 && !tokens.contains a).eraseDups.flatMap fun a => people.toList.map fun y => ((a,y),10^30)
+  Founder.course p place {creator, args, purse := ((0,creator),max paid (10^30)) :: purse.filter (·.1 != (0,creator)), paid, time}
+
 def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := (·.1) <$> foundings p count
 
 /-- For a constructor that no guess has passed, Z3 looks for the amounts. -/
@@ -418,6 +427,7 @@ register_option hence.refute.seconds : Nat := {defValue := 20, descr := "how lon
 register_option hence.refute.attempts : Nat := {defValue := 0, descr := "how many attempts each of the searches makes at most, 0 for no limit but the time"}
 register_option hence.refute.steps : Nat := {defValue := 100000, descr := "how many steps Z3 may take to find amounts for one order of calls, 0 for no solver"}
 register_option hence.refute.jobs : Nat := {defValue := 0, descr := "how many searches run at the same time, 0 for one on each processor"}
+register_option hence.refute.creations : String := {defValue := "", descr := "creations to begin with: the numbers of the creator, the ether, the time and the arguments, and a semicolon between two of them"}
 register_option hence.refute.seed : Nat := {defValue := 0, descr := "another number gives another search"}
 
 unsafe def evalData (α : Type) (e type : Lean.Expr) : MetaM (Data → α) := do evalExpr (Data → α) (← mkArrow (.const ``Data []) type) e (safety := .unsafe)
@@ -617,7 +627,8 @@ def Asked.search (a : Asked) (ps : List Core.Spec) (score : Data → Int) (good 
   let o ← getOptions
   let jobs ← match hence.refute.jobs.get o with | 0 => processors | n => pure n
   let begun ← IO.monoMsNow
-  let (rs,starts,alone) ← hunt (fun k => (if a.scope == .life then beginnings p 20 else families ps 40).from (0x9E3779B97F4A7C15 * (k+7))) (← mentioned a.body) measure
+  let given := if a.scope == .life then advised p (hence.refute.creations.get o) else #[]
+  let (rs,starts,alone) ← hunt (fun k => given ++ (if a.scope == .life then beginnings p 20 else families ps 40).from (0x9E3779B97F4A7C15 * (k+7))) (← mentioned a.body) measure
     (ways.map fun f a z l => solved z a p f l (hence.refute.steps.get o))
     (ways.map fun _ a z l m => unlocked z a p l m (hence.refute.steps.get o)) (hence.refute.seconds.get o) (hence.refute.attempts.get o) jobs (1001 * (hence.refute.seed.get o).toUInt64)
     (if a.scope == .life then some (founded p (hence.refute.steps.get o)) else none)

@@ -926,7 +926,7 @@ def not_kept(source, place):
             "The package of the contract shows it too, with --package")
 
 
-def search(project, seconds, jobs):
+def search(project, seconds, jobs, begin=""):
     """Look for a counterexample to each theorem that has no proof, and for a history that meets the premises of each that has one.
     The modules with the refutations, and what was said. Each file is searched alone, since two of them can use one name for two things."""
     texts = {x.name: x.text for x in project.results}
@@ -944,7 +944,7 @@ def search(project, seconds, jobs):
         rows.sort(key=lambda x: x[0])
         said, many = {}, max(1, 120 // seconds)
         for i in range(0, len(rows), many):
-            own, some = searched(project, module, rows[i:i + many], seconds, jobs, refuted(project, broken))
+            own, some = searched(project, module, rows[i:i + many], seconds, jobs, refuted(project, broken), begin)
             against += own
             said |= some
         if blank := [name for is_open, name in rows if not is_open and not said[name].get("met")]:
@@ -999,13 +999,27 @@ def emptied(project, module, names):
     return {name: {"empty": x["empty"]} for name, x in zip(names, said or ()) if x.get("empty")}
 
 
-def searched(project, module, rows, seconds, jobs, known):
+def creations(packages):
+    """The creations that the reports of these packages show, for the search to begin with. It plays them itself, so nothing rests on them."""
+    out = []
+    for path in packages:
+        try:
+            x = json.loads((path / "hints.json").read_text())["example"]
+            numbers = [x["sender"], x["value"], x["time"], *x["arguments"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue    # Whether this is a package is said later.
+        if all(type(n) is int and n >= 0 for n in numbers):
+            out.append(" ".join(map(str, numbers)))
+    return ";".join(out)
+
+
+def searched(project, module, rows, seconds, jobs, known, begin=""):
     """The modules with the refutations for one file, and what was said about each theorem."""
     def asked(rows):
         """The text of a search for these theorems, the name of its module, and the theorems in their order."""
         parts = [(command, names) for command, wanted in (("hence_refute", True), ("hence_meets", False)) if (names := [name for is_open, name in rows if is_open is wanted])]
         about = "\n".join([f"import {module}", f"import {SEARCH}", f"set_option hence.refute.seconds {seconds}", f"set_option hence.refute.jobs {jobs}",
-                           *[f"{command} " + ", ".join(map(core.quote, names)) for command, names in parts], ""])
+                           *([f'set_option hence.refute.creations "{begin}"'] if begin else []), *[f"{command} " + ", ".join(map(core.quote, names)) for command, names in parts], ""])
         own = f"hence_refuted_{core.digest(json.dumps([engine([SEARCH]), about, project.modules[module].key]).encode())[:16]}"
         return about, own, parts, [name for _, names in parts for name in names]
     known = {name: x for name, x in known.items() if (True, name) in rows}
@@ -1260,7 +1274,7 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
     with alone(project):
         # All searches run in one Lean.
         compile_all(project, shares(jobs))
-        against, tried_ = search(project, seconds, hunters(jobs))
+        against, tried_ = search(project, seconds, hunters(jobs), creations(packages))
         found, late = [], any(x.late for x in project.order)
         files = {(x.name, row["name"]): x.path.parent / row["file"] for x in project.order for row in read(x.messages)}
         if packages:

@@ -488,8 +488,9 @@ structure Founder where
   args : List Nat
   purse : Purse
   paid : Nat := 0
+  time : Nat := ({} : World).time
 
-def Founder.course (p : Core.Spec) (me : Nat) (x : Founder) : Option Course := match ({purse := x.purse} : World).create p x.creator me x.paid x.args with
+def Founder.course (p : Core.Spec) (me : Nat) (x : Founder) : Option Course := match ({purse := x.purse, time := x.time} : World).create p x.creator me x.paid x.args with
   | .ok g => g.records.back?.map fun (_,r) => {me, birth := r, world := g.world}
   | .error _ => none
 
@@ -498,7 +499,7 @@ def Founder.helped (z : Z3) (p : Core.Spec) (me : Nat) (x : Founder) (steps : Na
   let mut x := x
   for _ in [0:8] do
     if let some c := x.course p me then return some c
-    let .ok (amounts,notes) := birthScript p ⟨x.creator,me,x.paid,x.paid,({} : World).time⟩ x.args | return none
+    let .ok (amounts,notes) := birthScript p ⟨x.creator,me,x.paid,x.paid,x.time⟩ x.args | return none
     if amounts.isEmpty then return none
     let some ns ← z.ask steps (amounts.toList.map (·.2.text)) ("".intercalate (notes.lines.toList.map Note.text)) | return none
     let y := (amounts.toList.zip ns).foldl (init := x) fun y ((k,_),n) =>
