@@ -55,7 +55,10 @@ LEFT_OUT = {f"{x}.hence" for x in (
     "tests/core/unseen/third/Council", "tests/core/unseen/third/Safes", "tests/core/unseen/causes/CreatedAtOnce",
     "tests/core/unseen/causes/FeeOnQuotient")}
 # Methods without an example in sources that cannot say so in their first line.
-UNCALLED = {}
+UNCALLED = {
+    # A vote has to pass and its delay has to end first. With other contracts at the start the search finds this call. Such a
+    # search is planned, and then this line has to go.
+    "tests/core/unseen/third/Governor.hence": {"execute(uint256)"}}
 # Calls written by hand, for methods that can succeed although the search of Lean finds no call. They run and are compared like
 # its own ones, and an entry has to go as soon as the search finds a call. A report does not show them.
 NAMED = {}
