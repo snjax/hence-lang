@@ -1,4 +1,5 @@
 import Hence.Core.Exec.Term
+import Hence.Core.Exec.Answer
 
 /-! Symbolic memory with literal offsets. A chunk is a slice of a symbolic
 word, of a read-only buffer or of zeros, so byte-precise overlaps are exact
@@ -286,17 +287,6 @@ theorem write_append (m n x : Nat) : write (m+n) x = write m (x/256^n) ++ write 
   | zero => simp [write]
   | succ m ih =>
     rw [Nat.succ_add,write,write,ih,List.cons_append,Nat.div_div_eq_div_mul,← Nat.pow_add,Nat.add_comm n m]
-
-theorem read_append (n : Nat) (bs zs : Bytes) (h : n ≤ bs.length) :
-    read n (bs ++ zs) = read n bs := by
-  induction n generalizing bs with
-  | zero => rfl
-  | succ n ih =>
-    cases bs with
-    | nil => simp at h
-    | cons b bs =>
-      simp only [EVM.read,List.cons_append,List.headD_cons,List.tail_cons]
-      rw [ih bs (by simpa using h)]
 
 theorem read_zeros (n k : Nat) : read n (List.replicate k 0) = 0 := by
   induction n generalizing k with

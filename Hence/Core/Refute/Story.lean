@@ -40,7 +40,7 @@ theorem follows_succeeds {p : Core.Spec} {me now : Nat} {l : Store} {vs : List N
       cases b
       have same : seen.1.state = store.state := Store.same_sound still.1
       refine .window (xs := []) _ ?_ rest
-      rw [← same]; exact .none _ _
+      rw [← same]; exact .none _ _ _
   | _ :: _, .done _, h, _ | _ :: _, .fail _, h, _ | _ :: _, .stuck, h, _ => by cases h
 
 /-- One call: who calls what in which state, and what comes out. -/
@@ -65,29 +65,41 @@ def entered (e : Step) : Entered := {ctx := e.ctx, input := e.input, acts := e.c
 def record (d : Door) (e : Step) : Record := ⟨d,e.ctx,e.store,e.choices,e.calls,.done e.after e.values e.logs⟩
 end Step
 
-/-- These calls of the open methods `ms` lead from one state to the other, all in the block at time `now`. While they wait themselves
-nobody changes the state. -/
-def between (p : Core.Spec) (me now : Nat) (ms : List String) : Store → List Step → Store → Bool
-  | s, [], t => s.same t
-  | s, e :: es, t => e.ctx.Real && e.ctx.self == me && e.ctx.time == now && s.same e.store && e.calls.all quiet &&
-      (e.record (.reenter (some (e.store,ms)) e.input)).replays p && between p me now ms e.after es t
+/-- `e` is the call that the contract `p` at `me` asks itself for by `x`, and `x` has what it reads of the results. -/
+def itself (p : Core.Spec) (x : Heard) (e : Step) : Bool :=
+  x.request.seen p = e.input && x.request.paid = e.ctx.value && x.reply = x.request.hears (declares p e.input) e.values
 
-theorem between_sound {p : Core.Spec} {me now : Nat} {ms : List String} : ∀ {es : List Step} {s t : Store},
-    between p me now ms s es t = true → Meanwhile p me now (some ms) s.state (es.map Step.entered) t.state
-  | [], s, t, h => by rw [Store.same_sound h]; exact .none _ _
+/-- No call comes in that nobody makes. If the contract calls itself, exactly this call comes in, and no other one stands beside it. This is more
+    than `Meanwhile` demands, so that a counterexample is one on the chain too. -/
+def sincere (p : Core.Spec) (me : Nat) (x : Heard) (es : List Step) : Bool :=
+  if x.request.to = some me then match es with
+    | [e] => e.ctx.sender = me && itself p x e
+    | _ => false
+  else es.all (·.ctx.sender ≠ me)
+
+/-- These calls of the open methods `ms` lead from one state to the other, all in the block at time `now`, while the contract waits for the
+answer to `q`. While they wait themselves nobody changes the state. -/
+def between (p : Core.Spec) (me now : Nat) (q : Request) (ms : List String) : Store → List Step → Store → Bool
+  | s, [], t => s.same t
+  | s, e :: es, t => e.ctx.Real && e.ctx.self == me && e.ctx.time == now && (e.ctx.sender ≠ me || (q.to = some me && q.seen p = e.input)) && s.same e.store && e.calls.all quiet &&
+      (e.record (.reenter (some (e.store,ms)) e.input)).replays p && between p me now q ms e.after es t
+
+theorem between_sound {p : Core.Spec} {me now : Nat} {q : Request} {ms : List String} : ∀ {es : List Step} {s t : Store},
+    between p me now q ms s es t = true → Meanwhile p me now q (some ms) s.state (es.map Step.entered) t.state
+  | [], s, t, h => by rw [Store.same_sound h]; exact .none _ _ _
   | e :: es, s, t, h => by
-    simp only [between,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨real,self⟩,time⟩,same⟩,still⟩,runs⟩,rest⟩ := h
+    simp only [between,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq,beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨⟨⟨real,self⟩,time⟩,mine⟩,same⟩,still⟩,runs⟩,rest⟩ := h
     rw [Store.same_sound same]
-    exact .call (xs := []) e.ctx e.input real self time (follows_succeeds (replays_sound runs) still) (between_sound rest)
+    exact .call (xs := []) e.ctx e.input real self time (fun own => mine.resolve_left fun no => no own) (follows_succeeds (replays_sound runs) still) (between_sound rest)
 
 /-- Each call to others is answered in the state that the calls in the list for it have left. -/
 def answered (p : Core.Spec) (me now : Nat) : List Heard → List (List Step) → Bool
   | [], ins => ins.isEmpty
   | x :: xs, ins =>
-    (match x.window with
+    sincere p me x (ins.headD []) && (match x.window with
       | none => (ins.headD []).isEmpty
-      | some (l,ms) => between p me now ms l (ins.headD []) x.store) && answered p me now xs ins.tail
+      | some (l,ms) => between p me now x.request ms l (ins.headD []) x.store) && answered p me now xs ins.tail
 
 theorem answered_succeeds {p : Core.Spec} {me now : Nat} {l : Store} {vs : List Nat} {logs : List Log} :
     ∀ {xs : List Heard} {ins : List (List Step)} {f : Flow}, f.Follows xs (.done l vs logs) → answered p me now xs ins = true →
@@ -97,6 +109,7 @@ theorem answered_succeeds {p : Core.Spec} {me now : Nat} {l : Store} {vs : List 
     subst no; rw [follows_nil h]; exact .done _
   | x :: xs, ins, .call q w k, ⟨a,b,h⟩, ok => by
     simp only [answered,Bool.and_eq_true] at ok
+    have ok := And.intro ok.1.2 ok.2
     have rest := answered_succeeds h ok.2
     have parts : ins.flatten.map Step.entered = (ins.headD []).map Step.entered ++ ins.tail.flatten.map Step.entered := by
       cases ins <;> simp
@@ -118,13 +131,13 @@ def call (e : Entry) : Call := {e.toStep.entered with inside := e.inside.flatten
 
 /-- The entry starts from this state and is a run of the specification. -/
 def good (p : Core.Spec) (me : Nat) (before : Store) (e : Entry) : Bool :=
-  e.ctx.Real && e.ctx.self == me && before.same e.store && answered p me e.ctx.time e.calls e.inside && e.record.replays p
+  e.ctx.Real && e.ctx.self == me && e.ctx.sender ≠ me && before.same e.store && answered p me e.ctx.time e.calls e.inside && e.record.replays p
 
 theorem fits {p : Core.Spec} {me : Nat} {before : Store} {e : Entry} (h : e.good p me before = true) :
     e.call.Fits p me before.state := by
   simp only [good,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨real,self⟩,same⟩,ok⟩,runs⟩ := h
-  refine ⟨real,self,?_⟩
+  obtain ⟨⟨⟨⟨⟨real,self⟩,stranger⟩,same⟩,ok⟩,runs⟩ := h
+  refine ⟨real,self,stranger,?_⟩
   rw [Store.same_sound same]
   exact answered_succeeds (replays_sound runs) ok
 end Entry

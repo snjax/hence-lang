@@ -482,7 +482,7 @@ theorem reply_call {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : 
   · rw [ite_eq_left ⟨c.1,c.2.imp_left empty.mpr⟩] at e; subst e
     rw [ite_eq_right x,ite_eq_left c]; exact ite_eq_right id
   rw [ite_eq_right (fun z => c ⟨z.1,z.2.imp_left empty.mp⟩)] at e
-  unfold Abi.results at e
+  unfold Abi.heard Abi.results at e
   rw [ite_eq_right (fun z => strict z.2.1)] at e
   rw [ite_eq_right x,ite_eq_right c]
   by_cases l : data.length < 32 * Abi.words outs
@@ -515,7 +515,7 @@ theorem reply_ack {t v ok code : Nat} {a : World.Kind × Nat × Bytes} {data : B
   · rw [ite_eq_left ⟨c.1,.inl (empty.mpr c.2)⟩] at e; subst e
     rw [ite_eq_right x,ite_eq_left c]; exact ite_eq_right id
   rw [ite_eq_right (fun z => c ⟨z.1,empty.mp (z.2.resolve_right (by nofun))⟩)] at e
-  unfold Abi.results at e
+  unfold Abi.heard Abi.results at e
   rw [ite_eq_right x,ite_eq_right c]
   by_cases z : data.length = 0
   · have : data = [] := List.length_eq_zero_iff.mp z

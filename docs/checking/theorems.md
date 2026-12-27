@@ -250,7 +250,12 @@ theorem same_tokens (h : Life Pool.spec) : h.now.first = h.start.first ∧ h.now
 | `h.gain G ether` | The same for ether. What is sent along with a call or with the creation counts as paid. Ether that goes into a new contract counts for a group with this contract |
 | `h.gainAfter n G token` | The same for the calls after the first `n`. What the creator paid in is not in it, also for `n = 0`. `NoArbitrage` uses it |
 
-Block times never decrease in `h`: no call is earlier than the creation or than a call before it. `h.after_creation` and `h.time_le` say this in a proof. The bytecode cannot enforce it, so the report names it as an assumption under every theorem about a history: `takes for granted: block times never decrease`.
+**The contract can call itself,** with [`during`](../reference/calls.md). Such a call belongs to the call from outside that led to it, so `h.others` leaves it out. A premise such as `h.others G = []` therefore doesn't exclude it. A premise about all callers in other words can, and then the theorem has [a condition](#conditions).
+
+Two things are taken for granted about `h`, and the report names both under every theorem about a history:
+
+- **Block times never decrease:** no call is earlier than the creation or than a call before it. `h.after_creation` and `h.time_le` say this in a proof. The bytecode cannot enforce it.
+- **No transaction is sent from the address of the contract itself.** Nobody has a key for it. An account that delegates to the contract's code by EIP-7702 is not the contract, and nothing is said about it.
 
 An address is a number, and so is an amount. A `bool` is compared with `true` or `false` on the right, as in `h.now.closed = true`. In a report it is 1 or 0.
 
@@ -299,7 +304,7 @@ for h = after call 3, g = at the end
    pool calls vault.transfer(to = Alice, amount = 1) and gets 1
 ```
 
-**Declare in an `interface` the same results as the other contract has.** Take a token whose `transfer` returns `true`, and an interface that declares no result for it, as for USDT. No history then has a successful call of `transfer`, although the chain has them, and the search plays none either. The report names each such call as a [condition](#conditions).
+**Calls between them work as on the chain.** The other contract finds its method by the [selector](https://docs.soliditylang.org/en/latest/abi-spec.html#function-selector), and the caller reads the answer by its own `interface`. Take a token whose `transfer` returns `true`, and an interface that declares no result for it. The call succeeds, and the caller doesn't see the `true`. If the interface expects a result and the token returns none, as USDT does, the call fails. So declare what the other contract really has. The rules for proofs about such calls also need the same name, arguments and results on both sides, and say so if they differ.
 
 **Nobody calls a contract back while it waits.** If `a` asks `b`, and `b` asks a view of `a` before it answers, no history has this, although the views of `a` can answer on the chain. The report says so under `takes for granted` for each theorem about several contracts. A statement such as "this view never answers" can be proved for that reason alone, so look whether your contracts ask each other in a circle.
 
@@ -369,9 +374,8 @@ The exit code is 0 if every theorem is proved, 4 if some are proved only under c
 | a history meets its premises | Condition, or an error if there certainly is no such history |
 | each method or field that it names is in the source | Condition |
 | the report names what it takes for granted | It always answers |
-| contracts that call each other declare the same results | Condition. This check is only for [several contracts](#several-contracts) in one history |
 | h.gain misses nothing here | Condition. This check is only for statements with `h.gain` |
-| the others in the statement are others than the contract itself | Condition. This check is only for statements with `h.others` or `h.gain`, also inside of a word such as `NoArbitrage` |
+| no premise about all callers leaves out a call of the contract to itself | Condition |
 
 And for each contract that the theorem speaks about, here `Vault`:
 
@@ -454,6 +458,8 @@ There are nine kinds of conditions.
 
 **The statement names something that the contract does not have**, such as `c.method = "burn"` for a token without `burn`.
 
+**The contract can call itself,** with [`during`](../reference/calls.md), and the statement speaks about the calls in other words than `h.others` or `h.gain`. The caller of such a call is the contract itself. So a premise such as `∀ c ∈ h.calls, c.caller = a` leaves out every history with such a call, and the condition says that the contract does not call itself. The report names the places in the source. Write the premise with `h.others`, then this condition falls away.
+
 **`h.gain` can miss something.** It counts the transfers that the contract asks for with `transfer` and `transferFrom` as ERC-20 declares them. The report names each place in the source where something else can happen:
 
 | The source | The condition |
@@ -477,10 +483,6 @@ So with a condition about `mint`, `h.gain G h.now.shares ≤ 0` does not say tha
 
 The report looks at each gain by itself. It knows which token you mean if you write `ether`, a field of the contract such as `h.now.coin` or `h.start.token 0`, or another contract of the same history such as `h.vault.me`. A definition of yours that says one of these is fine too. **Every other token can be any address**, and then the report names all places that matter for some token. This is also so for `h.now.token k` with a variable `k`. If the theorem names no source, the condition is `h.gain counts everything that the contract does`, since there is nothing to look at. For ether nothing is missing, as nobody has code at the address 0.
 
-**The contract can call itself,** with [`during`](../reference/calls.md). Such a call has the contract as its caller, and `h.others` counts it as one of the others. So a premise such as `h.others G = []` leaves out every history with such a call, and the condition says that the contract does not call itself. It stands at every theorem that speaks about more than the states of a history, for example about its calls, their callers or a gain in ether, whatever words the theorem uses. A theorem about states alone, such as `h.now` and `h.start`, does not have it.
-
-**Two contracts of one history declare different results.** Then a call between them [never succeeds in a history](#several-contracts), and on the chain it can.
-
 **The text shown is not the statement.** See [above](#what-stands-behind-proved) what the report compares.
 
 **The words of a source have to be those that `hence_import` makes.** The report imports each source once more and compares. If a file brings its own `State`, `view` or `Spec.Model`, `h.now.a` could show another field, so a theorem about it is an error.
@@ -500,6 +502,8 @@ For an open theorem the report says how much was tried:
 ```text
 no counterexample among 1943 histories with up to 10 calls by 3 callers, one of them repeated up to 4096 times, 80520 calls tried, 20 s on 2 threads, which does not show that it is true
 ```
+
+With `--tactics interpreted`, or if the compiled tactics could not be made, the search tries fewer histories in the same time. Then a false statement can stay `open`, and the report says so below this line.
 
 If `auto_hence` fails at one method, the report also shows where. Take a contract in which `plan` checks that the new fee is at most 100, and `apply` puts it into force. The statement `h.now.fee ≤ 100` is true, and still open:
 

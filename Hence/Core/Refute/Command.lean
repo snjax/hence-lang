@@ -235,7 +235,7 @@ inductive Role where
 /-- The roles follow from the fields in which the constructor puts the addresses, and from what is called there. If it
 does not run with such addresses, they are unknown. -/
 def roles (p : Core.Spec) (slots : List Slot) (numbers : Rand (Array Nat)) : Rand (Option (Array Role)) := do
-  let calls := (p.methods.flatMap fun m => called m.body) ++ called p.creation.body ++ (p.receive.map (called ·.body)).getD []
+  let calls := p.called.map fun (t,sig) => (t,sig.name)
   for _ in [0:60] do
     let mut args ← numbers
     for (s,i) in slots.zipIdx do if s.ty == .address then args := args.set! i (1000+i)
@@ -274,6 +274,7 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
   let mut out := #[]
   let mut lost := #[]
   let mut seen : List (List Nat) := []
+  let mut last : Option Founder := none
   for tries in [0:count*600] do
     -- Without any beginning there is no search, so for the first one it tries longer.
     if out.size ≥ count || (tries ≥ count*60 && !out.isEmpty) then break
@@ -306,6 +307,7 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
     | some c =>
       seen := args.toList :: seen
       out := out.push c
+      last := some x
     | none =>
       if lost.size < 8 then lost := lost.push x
       -- While nothing has succeeded, the constructor can ask for exactly its own address. This is one attempt more and takes no random number,
@@ -315,6 +317,12 @@ def foundings (p : Core.Spec) (count : Nat) : Rand (Array Course × Array Founde
         if let some c := {x with args := asked}.course p place then
           seen := asked :: seen
           out := out.push c
+          last := some {x with args := asked}
+  -- With few arguments there are too few different beginnings for the sixth one above, so its own address comes here, once at each place.
+  if let some x := last then
+    for i in slots.zipIdx.filterMap fun (s,i) => if s.ty == .address then some i else none do
+      if out.size < count && !seen.any (·[i]? == some place) then
+        if let some c := {x with args := x.args.set i place}.course p place then out := out.push c
   return (out,lost)
 
 def beginnings (p : Core.Spec) (count : Nat) : Rand (Array Course) := (·.1) <$> foundings p count
@@ -337,13 +345,15 @@ def families (ps : List Core.Spec) (count : Nat) : Rand (Array Course) := do
       | .lit n => return match s.ty.bound with | some b => n % max b 1 | none => n
       | .part .time _ _ more _ => return ({} : World).time + more
       | _ => return 1
+  -- By the selector, as on the chain. `receive any()` answers every one.
+  let has := (ps.map fun q => (q.any,q.methods.map fun m => EVM.methodID m.canonical)).toArray
   let mut kinds := #[]
   for p in ps do
     let slots := flat p.creation.inputs
     let numbers := fresh (constants p).toArray slots
-    let calls := (p.methods.flatMap fun m => called m.body) ++ called p.creation.body ++ (p.receive.map (called ·.body)).getD []
+    let calls := p.called.map fun (t,sig) => (t,EVM.methodID sig.canonical)
     -- The methods that are called on what stands in each argument, from the fields where it lands.
-    let mut uses : List (List String) := slots.map fun _ => []
+    let mut uses : List (List Nat) := slots.map fun _ => []
     for _ in [0:60] do
       let mut args ← numbers
       for (s,i) in slots.zipIdx do if s.ty == .address then args := args.set! i (1000+i)
@@ -370,13 +380,13 @@ def families (ps : List Core.Spec) (count : Nat) : Rand (Array Course) := do
         for (s,j) in slots.zipIdx do
           if s.ty != .address then continue
           let used := uses[j]?.getD []
-          let fits (q : Core.Spec) (used : List String) := !used.isEmpty && used.all fun m => q.methods.any (·.name == m)
+          let fits (l : Nat) (used : List Nat) := !used.isEmpty && (has[l]?.any fun (any,own) => any || used.all (own.contains ·))
           -- A token of shares can also be traded, but it belongs where it is minted: where most of its methods are used.
           -- The same contract twice, such as the shares of a pool as one of its coins.
           let twice := out.size % 5 = 4 && (← chance 50)
           let loose := twice || (← chance 10)
-          let kin := ps.zipIdx.filterMap fun (q,l) =>
-            if l != i && fits q used && (loose || uses.all fun u => !fits q u || u.length ≤ used.length) then some (place+l) else none
+          let kin := (List.range ps.length).filterMap fun l =>
+            if l != i && fits l used && (loose || uses.all fun u => !fits l u || u.length ≤ used.length) then some (place+l) else none
           let role := (roles.bind (·[j]?)).getD .other
           let free := if twice then (if linked.isEmpty then kin else linked) else kin.filter (!linked.contains ·)
           -- One of two arguments of the same kind, such as the tokens of a pool, can be anything else.

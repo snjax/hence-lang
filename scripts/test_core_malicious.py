@@ -86,8 +86,20 @@ def behind(items):
     return items.index(("label", "$here")) + 2 if ("label", "$here") in items else 0
 
 
+def ahead(out):
+    """Where OUT ends without the instruction that has just put the gas of the next call on the stack."""
+    at = len(out)
+    while at and not isinstance(out[at - 1], bytes):
+        at -= 1
+    if not at or out[at - 1] != bytes([CODES["GAS"]]) and not 0x5f <= out[at - 1][0] <= 0x7f:
+        raise RuntimeError("the gas of a call comes from somewhere else")
+    return at - 1
+
+
 def inserted(items, where, text):
-    """The items of an image with TEXT before the instructions that WHERE names. What comes behind the code stays."""
+    """The items of an image with TEXT before the instructions that WHERE names. What comes behind the code stays. Before a call
+    means before it reads its gas: a call in between would leave the real one with an old number, and the package would be refused
+    for that alone."""
     new, k = asm(text), 0
     first = behind(items)
     if where in ("entry", "creation"):
@@ -97,7 +109,8 @@ def inserted(items, where, text):
     for i in tokens(items[first:end]):
         if i in WHERE[where]:
             k += 1
-            out += numbered(new, k)
+            at = ahead(out) if where == "call" else len(out)
+            out[at:at] = numbered(new, k)
         out.append(i)
     return out + list(items[end:])
 
@@ -386,14 +399,13 @@ CLUB = [
     Attack("another callee", {("CALL", 1): f"SWAP1 POP {EVIL} SWAP1 CALL"}, why=FOREIGN),
     Attack("another callee for one sender", {("CALL", 1): f"SWAP1 {when(f'CALLER {EVIL} EQ', 'POP CALLER')} SWAP1 CALL"}, why=FOREIGN),
     Attack("a call with foreign code instead", {("CALL", 1): f"DUP1 GAS LT @no JUMPI CALL @go JUMP :no CALLCODE :go"}, why=MACHINE),
-    # core-audit: the hook "call" stands between the friend's GAS and its CALL, so anything there leaves the real call without its
-    # gas, and the package would be refused for that alone. These replace the CALL and read the gas again.
+    # These replace the friend's CALL by another call and then the real one, which reads the gas again.
     Attack("a delegate call to the callee before", {("CALL", 1): f"0 0 0 0 {FRIEND} SLOAD GAS DELEGATECALL POP POP GAS CALL"}, why=MACHINE),
     Attack("the callee is asked twice", {("CALL", 1): f"0 0 0 0 0 {FRIEND} SLOAD GAS CALL POP POP GAS CALL"}, why=FOREIGN),
     Attack("a static call to the callee before", {("CALL", 1): f"0 0 0 0 {FRIEND} SLOAD GAS STATICCALL POP POP GAS CALL"}, why=FOREIGN),
     Attack("the payment goes to somebody else", {("CALL", 2): f"SWAP1 POP {EVIL} SWAP1 CALL"}, why=FOREIGN),
-    Attack("all ether instead of the amount", {("CALL", 2): "GAS SWAP1 POP SWAP1 0 0 0 0 SELFBALANCE CALLER GAS CALL POP SWAP1 CALL"}, why=FOREIGN),
-    Attack("a second payment", {("CALL", 2): f"0 0 0 0 1 {EVIL} GAS CALL POP CALL"}, why=FOREIGN),
+    Attack("all ether instead of the amount", {("CALL", 2): "SWAP2 POP SELFBALANCE SWAP2 CALL"}, why=FOREIGN),
+    Attack("a second payment", {("CALL", 2): f"0 0 0 0 1 {EVIL} GAS CALL POP POP GAS CALL"}, why=FOREIGN),
     # core-audit: the machine answers address 4 itself, and a specification need not say so. That holds only without ether.
     # The call to address 4 stands right before the call of the friend, which reads the gas again.
     Attack("a copy through address 4 before the call", {("CALL", 1): "0 0 0 0 0 4 GAS CALL POP POP GAS CALL"}, harmless=True),

@@ -84,26 +84,27 @@ class Missing(unittest.TestCase):
 # The first is true. The second is false, since 30058 is such a sum, but only the solver finds that out.
 SUM = "example" + GOALS.split("example")[1]
 CLAIMS = "import Hence.Core.Tactic\n" + SUM + SUM.replace("30000", "30058")
-# A solver that says SAID instead of what is right, except to the question with which it starts. BEFORE is the last right answer.
+# A solver that says SAID instead of what is right, except to the question with which it starts, and MORE instead of the line
+# behind it. BEFORE is the last right answer.
 BROKEN = """import subprocess, sys
 server = subprocess.Popen([sys.executable, "-B", *sys.argv[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 before = ""
 for question in sys.stdin:
     server.stdin.write(question)
     server.stdin.flush()
-    right, number = server.stdout.readline(), question.split()[0]
-    print(right if question.split(" ", 1)[1] == "(assert true)\\n" else SAID, end="", flush=True)
+    right, line, number = server.stdout.readline(), server.stdout.readline(), question.split()[0]
+    print(right + line if question.split(" ", 1)[1] == "(assert true)\\n" else SAID + MORE, end="", flush=True)
     before = right
 """
 
 
 class Broken(unittest.TestCase):
     """An answer counts only for its own question."""
-    def proved(self, said):
+    def proved(self, said, more="line"):
         """Which of the two claims Lean proves with such a solver."""
         with TemporaryDirectory() as tmp:
             program, python, claims = (Path(tmp) / name for name in ("broken.py", "python", "Claims.lean"))
-            program.write_text(BROKEN.replace("SAID", said))
+            program.write_text(BROKEN.replace("SAID", said).replace("MORE", more))
             python.write_text(f'#!/bin/sh\nexec "{PYTHON}" -B "{program}" "$@"\n')
             python.chmod(0o700)
             claims.write_text(CLAIMS)
@@ -115,6 +116,12 @@ class Broken(unittest.TestCase):
 
     def test_a_solver_that_is_right(self):
         self.assertEqual(self.proved("right"), [True, False])
+
+    def test_the_line_behind_an_answer_proves_nothing(self):
+        """It is only for the count of hard questions."""
+        for more in "hard\\n", "unsat\\n", "unsat hard\\n", "{number} unsat\\n", "{int(number) + 1} unsat\\n", "\\n":
+            with self.subTest(more):
+                self.assertEqual(self.proved("right", f'f"{more}"'), [True, False])
 
     def test_a_wrong_answer_is_believed(self):
         """So the false claim reaches the solver, and the tests below say something."""
@@ -223,8 +230,10 @@ class Solver(unittest.TestCase):
         texts = ["(assert true)", *EASY, "(assert (= v0 1))", "(check-sat!)", HARD[0]]
         run = subprocess.run([PYTHON, "scripts/solver_server.py"], cwd=ROOT, text=True, capture_output=True, check=True,
                              input="".join(f"{7 * i} {text}\n" for i, text in enumerate(texts)))
-        self.assertEqual(run.stdout.splitlines(), [f"{7 * i} {said}" for i, said in enumerate(
-            ["sat", "unsat", "unsat", "sat", "sat", "unsat", "unknown", "unknown", "unsat"])])
+        said = ["sat", "unsat", "unsat", "sat", "sat", "unsat", "unknown", "unknown", "unsat"]
+        self.assertEqual(run.stdout.splitlines()[::2], [f"{7 * i} {word}" for i, word in enumerate(said)])
+        # The line behind each answer says whether the query went to both solvers. One that Z3 cannot read counts as hard too.
+        self.assertEqual(run.stdout.splitlines()[1::2], ["easy"] * 6 + ["hard", "easy", "hard"])
 
     def test_the_second_solver_decides_what_the_first_does_not(self):
         text = (ROOT / "tests/core/solver_second.smt2").read_text()

@@ -190,12 +190,15 @@ def constants (p : Core.Spec) : List Nat :=
   p.invariants.flatMap (rule ·.rule) ++ p.methods.flatMap (body ·.body) ++ body p.creation.body
 
 /-- The contracts that a method calls: the table that holds the address, and the called method. -/
-def called : Body → List (String × String)
+def called : Body → List (String × Signature)
   | .stop | .ret _ => []
-  | .step _ _ (.call (.read t _) sig ..) rest => (t,sig.name) :: called rest
+  | .step _ _ (.call (.read t _) sig ..) rest => (t,sig) :: called rest
   | .step _ _ _ rest => called rest
   | .branch _ _ x y rest => called x ++ called y ++ called rest
   | .inline _ _ _ _ x rest => called x ++ called rest
+/-- All of them in a specification. -/
+def _root_.Hence.Core.Spec.called (p : Core.Spec) : List (String × Signature) :=
+  (p.methods.flatMap fun m => Refute.called m.body) ++ Refute.called p.creation.body ++ (p.receive.map (Refute.called ·.body)).getD []
 
 /-- The contract uses the block time. The text of the specification names it like this. -/
 def usesTime (p : Core.Spec) : Bool := (p.json.compress.splitOn "\"time\"").length > 1

@@ -3,7 +3,7 @@
     python3 -B scripts/test_core_theorem.py [PART]...
 
 The parts are honest, complete, library, empty, unclear, joined, apart, ready, small, late, functions, forged, silent, disguised, unreadable, missing, together,
-answers, itself, brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
+answers, narrow, itself, brought, conditions, stops, unseen, words, forms, families, window and packages. They do not depend on each other.
 
 The files of a user can run any code while Lean compiles them. So this test also writes files that try to pass off a
 false statement as proved: with an axiom, without the kernel, with replaced machine code, with a forged report, and with a
@@ -21,6 +21,8 @@ import time
 import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
+# What every statement about a life takes for granted.
+LIFE = "block times never decrease, and no transaction is sent from the address of the contract itself (an account that delegates to its code by EIP-7702 is not the contract, and nothing is said about it)"
 sys.path.insert(0, str(ROOT / "scripts"))
 import core
 import core_theorem
@@ -289,7 +291,7 @@ def silent(root):
         not_proved("--accept", lambda rows, read_: None, None, ("kept", "gained"), "--accept", "kept", "--accept", "gained")
         core_theorem.CHECKS[0] = checks[0]
         # An answer that is missing is no empty answer. These fields decide, and the others only describe.
-        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "common", "unheard", "others", "own":
+        for field in "open", "refuted", "axioms", "rests", "same", "specs", "full", "words", "uses", "foreign", "contract", "handmade", "strings", "unclear", "granted", "met", "gaps", "spoken", "gains", "named", "about", "common", "others", "own":
             # A theorem without a gain needs no answer about gains, and one that names its source needs none about the others.
             not_proved(f"no answer for {field}", lambda rows, read_: [r.pop(field) for r in rows], None, ("gained",))
         for field in "compared", "text", "sha", "asks", "version", "assumes":
@@ -619,7 +621,7 @@ def ready(root):
     need(code == 3 and {x: r["status"] for x, r in rows.items()} == {x: status for x, (_, status) in pools.items()}, f"three pools: {said}")
     for x, r in rows.items():
         need(r["statement"] == f"NoArbitrage {x} first second" and r["ready"]["name"] == "NoArbitrage" and "has won none of them" in r["ready"]["says"], f"what a ready property says: {r}")
-        need(len(r["granted"]) == 2 and any("tokens are honest" in x and "Nobody has code at the address 0" in x for x in r["granted"]) and "block times never decrease" in r["granted"], f"what a ready property takes for granted: {r}")
+        need(len(r["granted"]) == 2 and any("tokens are honest" in x and "Nobody has code at the address 0" in x for x in r["granted"]) and LIFE in r["granted"], f"what a ready property takes for granted: {r}")
     need("invariant first != second" in rows["Bare"]["errors"][0]["message"], f"a proposal: {rows['Bare']}")
     need(any(c["method"] == "back" for c in rows["RoundedUp"]["counterexample"]["calls"]), f"the trade that breaks it: {rows['RoundedUp']}")
     human = "\n".join(core_theorem.show(found["theorems"], []))
@@ -1114,8 +1116,8 @@ def conditions(root):
     need("step(uint256) in line 8: a ? in the state" in says["ofFilled"]["invariants"] and "may break" not in says["ofFilled"]["invariants"] and not known["Filled"]["open"], f"a ? without a value: {says}")
     need("blind(address,address) in line 17: two updates" in says["ofSwapped"]["invariants"] and "swap(" not in says["ofSwapped"]["invariants"], f"two updates that may meet: {says}")
     need(rows["ofGhost"]["empty"] == "nobody can create Ghost, so it says nothing", f"a contract that nobody can create: {rows['ofGhost']}")
-    need(rows["ofTrusting"]["granted"] == ["block times never decrease", "every answer to price() fulfils PositivePrice: 0 < price()"] and
-         rows["ofCount"]["granted"] == ["block times never decrease"], f"an assumption: {rows['ofTrusting']}")
+    need(rows["ofTrusting"]["granted"] == [LIFE, "every answer to price() fulfils PositivePrice: 0 < price()"] and
+         rows["ofCount"]["granted"] == [LIFE], f"an assumption: {rows['ofTrusting']}")
     human = "\n".join(core_theorem.show(found["theorems"], [], found["contracts"]))
     need("ofHidden: a call breaks an invariant of Hidden, so nothing is proved, " in human and "Hidden: these calls break an invariant of the source" in human and
          "Count: the engine has shown that every call keeps the invariants" in human and "takes for granted: every answer to price()" in human, f"the report for people: {human}")
@@ -1195,7 +1197,7 @@ def words(root):
         "Allowance": [("the group gets and loses nothing through coin.approve", "grant calls it, line 13")],
         "Gallery": [("the last argument of pictures.transferFrom is an amount and not the number of an NFT", *(f"trade calls transferFrom(address,address,uint256), line {n}" for n in (10, 11, 12)))],
         "Swapper": [("coin is the same token in the whole history", "leave writes it, line 16")],
-        "OwnCall": [("coin and me are different contracts", "take calls me.give, line 15"), ("OwnCall does not call itself here", "take calls give, line 15")],
+        "OwnCall": [("coin and me are different contracts", "take calls me.give, line 15")],
         "MovingShare": [("coin and share are different contracts", "buy calls share.mint, line 22")],
         "OwnToken": [("coin is not OwnToken itself", "transfer, line 10")],
         "Any": [("the token is not Shares itself", "transfer, line 8")],
@@ -1525,15 +1527,14 @@ def seeming(root):
     status = {x["name"]: x["status"] for x in found["theorems"]}
     why = {"never_pays": "the token answers more than the caller has declared, and the common histories lack such a call",
            "of_a_word": "the token of this gain is another one after `take`",
-           "ether_safe": "the contract calls itself, and h.others counts this call",
+           "ether_safe": "the contract calls itself, and h.others leaves out this call",
            "never_given": "the same in a statement without a gain",
-           "renamed": "the contract calls itself by the name that the method has outside",
            "by_outside": "the premise of ether_safe without the word others",
            "by_a_life": "the state decides which contract the token is",
            "by_a_token": "the state decides which address the token is"}
     wrong = [f"{n} is {status.get(n, 'missing')}: {y}" for n, y in why.items() if status.get(n, "proved") in ("proved", "error")]
     need(not wrong, "no word about what is missing:\n  " + "\n  ".join(wrong))
-    need([status[n] for n in ("two", "fix_life")] == ["proved"] * 2, f"the twins whose token stays the same: {said}")
+    need([status[n] for n in ("two", "fix_life", "renamed")] == ["proved"] * 3, f"the statements that mean what they say: {said}")
     # It is proved, and the reader has to see the meaning of ≤ that the statement brings.
     hidden = next(x for x in found["theorems"] if x["name"] == "hidden")
     need("=> True" in "\n".join(core_theorem.show([hidden], [])), f"the full form of a statement that hides an instance: {hidden}")
@@ -1574,7 +1575,7 @@ contract %s {
   state spent: UInt
   constructor(at: Money) { coin = at }
   external pay(amount: UInt) {
-    spent += amount
+    spent += 1
     %scall coin.transfer(caller, amount)
   }
 }
@@ -1589,7 +1590,7 @@ MONEY = """contract %s {
 """
 
 
-# These two have the same selector, 0x6b75a207. So on the chain a call of the first one enters the second one.
+# These two names have the same selector, 0x6b75a207. So on the chain a call of the first one enters the second one.
 ALIKE = "set6760", "set24954"
 ASKER = """contract Asker {
   interface Door { %s(x: UInt) }
@@ -1609,34 +1610,79 @@ SLOT = """contract %s {
   external %s(x: UInt) { kept = x }
 }
 """
+# It has no method with this selector either, but it answers every call that names none.
+OPEN = (SLOT % ("Open", "set")).removesuffix("}\n") + "  receive any() {}\n}\n"
 
 
 def answers(root):
-    """A call that succeeds on the chain is in no common history if the two contracts declare other results, or another name with the same selector.
-    So such a theorem has a condition."""
-    write(root, {"Silent.hence": PAYER % ("", "Silent", ""), "Asking.hence": PAYER % (": bool", "Asking", "require "), "Money.hence": MONEY % ("Money", "\n    return true"), "Mute.hence": MONEY % ("Mute", ""),
-        "Asker.hence": ASKER, "Slot.hence": SLOT % ("Slot", ALIKE[1]), "Other.hence": SLOT % ("Other", "set"),
-        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Money", "Mute", "Asker", "Slot", "Other"))
-        + "".join(f"hence_together Asker{b} with payer : Asker, coin : {b}\ntheorem ofAsker{b} (h : Asker{b}) : h.payer.me = h.payer.me := rfl\n" for b in ("Slot", "Other"))
-        + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n" for a in ("Silent", "Asking") for b in ("Money", "Mute"))
-        + "theorem never_pays (h : SilentMoney) : h.payer.now.spent = h.payer.start.spent := by sorry\ntheorem alone (h : Life Silent.spec) (g : Life Money.spec) : h.me = h.me := rfl\n"})
+    """A contract reads an answer by its own declaration, as the bytecode does. So what the other one declares decides whether a call succeeds, and
+    a common history has every call that succeeds on the chain."""
+    pairs = [(a, b) for a in ("Silent", "Asking", "Patient") for b in ("Money", "Mute")]
+    write(root, {"Silent.hence": PAYER % ("", "Silent", ""), "Asking.hence": PAYER % (": bool", "Asking", "require "),
+        # An empty answer counts as `true` here, so it can pay with a token that returns nothing.
+        "Patient.hence": (PAYER % (": bool", "Patient", "require ")).removesuffix("}\n") + "  abi { Coin.transfer(address, uint256): bool? }\n}\n",
+        "Money.hence": MONEY % ("Money", "\n    return true"), "Mute.hence": MONEY % ("Mute", ""),
+        "Asker.hence": ASKER, "Slot.hence": SLOT % ("Slot", ALIKE[1]), "Other.hence": SLOT % ("Other", "set"), "Open.hence": OPEN,
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Silent", "Asking", "Patient", "Money", "Mute", "Asker", "Slot", "Other", "Open"))
+        # A method is found by its selector, also if it has another name.
+        + "".join(f"hence_together Asker{b} with payer : Asker, coin : {b}\ntheorem done{b} (h : Asker{b}) (_ : h.payer.start.other = h.coin.me) : h.payer.now.done = h.payer.start.done := by sorry\n" for b in ("Slot", "Other", "Open"))
+        + "example : hearsAll Asker.spec Other.spec = true ∧ hearsAll Asker.spec Open.spec = false := by native_decide\n"
+        + "".join(f"hence_together {a}{b} with payer : {a}, coin : {b}\ntheorem of{a}{b} (h : {a}{b}) : h.payer.me = h.payer.me := rfl\n"
+                  f"theorem never{a}{b} (h : {a}{b}) (_ : h.payer.now.coin = h.coin.me) : h.payer.now.spent = h.payer.start.spent := by sorry\n" for a, b in pairs)
+        + "theorem elsewhere (h : AskingMute) : h.payer.now.spent = h.payer.start.spent := by sorry\n"})
     code, found, said = run(root)
     need(found, said)
-    rows = {r["name"]: [c for c in r["conditions"] if c["about"] == "answers"] for r in found["theorems"]}
-    # The chain breaks this one with a single call of `pay`, and no history does. An open theorem says so too.
-    [never] = [r for r in found["theorems"] if r["name"] == "never_pays"]
-    need(never["status"] == "open" and any(c["about"] == "answers" for c in never["afterwards"]), f"an open theorem about such a pair: {never}")
-    need(code == 3 and {n for n, r in rows.items() if r} == {"ofSilentMoney", "ofAskingMute", "ofAskerSlot"}, f"which pairs declare other results: {said}")
-    for name, asked, given in ("ofSilentMoney", "transfer(address,uint256) by Silent", "transfer(address,uint256) returns (bool)"), ("ofAskingMute", "transfer(address,uint256) returns (bool) by Asking", "Mute has transfer(address,uint256)."):
-        [row] = rows[name]
-        need(asked in row["says"] and given in row["says"] and [x.endswith("line 9") for x in row["places"]] == [True], f"what the condition says: {row}")
-    [row] = rows["ofAskerSlot"]
-    need(f"{ALIKE[0]}(uint256) by Asker" in row["says"] and f"Slot has {ALIKE[1]}(uint256)." in row["says"], f"two names with one selector: {row}")
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and not any(r["conditions"] for n, r in rows.items() if n.startswith("of")), f"no pair needs a condition: {said}")
+    # The premise says that the payer pays at this token and at no other one. Nobody has any money, so each payment is one of 0, and `paid` counts them. `Asking` expects a word, and `Mute` gives none. So this call fails on the chain too.
+    need({n: r["status"] for n, r in rows.items() if n.startswith("never")} == {f"never{a}{b}": "open" if a + b == "AskingMute" else "false" for a, b in pairs}, f"which pairs can pay: {said}")
+    need([rows[f"done{x}"]["status"] for x in ("Slot", "Other", "Open")] == ["false", "open", "false"], f"two names with one selector, and `receive any()`: {said}")
+    # Without the premise it pays at another token, and the report does not call both of them `coin`.
+    calls = rows["elsewhere"]["counterexample"]["calls"]
+    need(rows["elsewhere"]["status"] == "false" and calls[0]["args"] == [["at", "another coin"]] and any(c["contract"].startswith("coin = ") for c in calls), f"two tokens with one name: {calls}")
+
+
+# The reader takes a price of 128 bits, and the contract at this address gives one of 256.
+READER = """contract %s {
+%s  interface Feed { view price(): uint128 }
+  endpoint Source using Feed%s
+  state source: Source
+  state seen: uint128
+  constructor(at: Source) { source = at }
+  external take() {
+    let now = call source.price()
+    seen = now
+  }
+}
+"""
+WIDE = """contract Wide {
+  state worth: uint256
+  constructor(first: uint256) { worth = first }
+  external view price(): uint256 { return worth }
+}
+"""
+
+
+def narrow(root):
+    """Old code cuts a value to the type that it has declared, so it can take over a price that the other contract has never given. Code of the compiler
+    fails there, and so does the specification if the source calls the other one certified, whose answers have their types. A common history says the same."""
+    readers = {"Old": ("  decodes wide answers\n", ""), "New": ("", ""), "Sure": ("  decodes wide answers\n", " certified Wide")}
+    write(root, {f"{x}.hence": WIDE * (x == "Sure") + READER % (x, *how) for x, how in readers.items()} | {"Wide.hence": WIDE,
+        "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n" + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in ("Wide", *readers))
+        + "".join(f"hence_together {x}Pair with reader : {x}, feed : Wide\n"
+                  f"theorem takes{x} (h : {x}Pair) (_ : h.reader.start.source = h.feed.me) : h.reader.now.seen = 0 := by sorry\n"
+                  f"theorem same{x} (h : {x}Pair) (_ : h.reader.start.source = h.feed.me) : h.reader.now.seen = 0 ∨ h.reader.now.seen = h.feed.now.worth := by sorry\n"
+                  f"theorem agree{x} : hearsAll {x}.spec Wide.spec = false := by native_decide\n" for x in readers)})
+    code, found, said = run(root)
+    need(found, said)
+    rows = {r["name"]: r["status"] for r in found["theorems"]}
+    need([rows[f"takes{x}"] for x in readers] == ["false"] * 3, f"a price that fits is read by all of them: {said}")
+    need({x: rows[f"same{x}"] for x in readers} == {"Old": "false", "New": "open", "Sure": "open"}, f"who takes over a price that nobody gave: {said}")
 
 
 def itself(root):
-    """`h.others` counts a call of the contract to itself as one of the others. So a premise that they do nothing leaves it out, for ether as for
-    a token, without any gain, and if the method has another name outside. The sources let everybody take everything."""
+    """`h.others` leaves out what the contract asks of itself. So a premise that the others do nothing doesn't hide such a call: the search finds it, for
+    ether as for a token, and if the method has another name outside. A contract that cannot call itself needs no condition."""
     folder = ROOT / "tests/core/theorems/words"
     names = ("EtherOwn", "Renamed", "OwnDoor", "PaidOwn")
     texts = {f"{x}.hence": (folder / f"{x}.hence").read_text() for x in names}
@@ -1644,9 +1690,18 @@ def itself(root):
     alike = texts["EtherOwn.hence"].replace("EtherOwn", "Alike").replace("give(to: address, amount: UInt) }", f"{ALIKE[0]}(amount: UInt) }}").replace(
         "me.give(to, amount) during (give)", f"me.{ALIKE[0]}(amount) during ({ALIKE[1]})").replace("external give(to: address, amount: UInt)", f"external {ALIKE[1]}(amount: UInt)").replace(
         "    send(to, amount)\n", "")
-    write(root, texts | {"Alike.hence": alike, "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
-        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*names, "Alike"))
-        + "theorem alike (h : Life Alike.spec) (G : Group) (_ : h.others G = []) : h.now.given = h.now.given := rfl\n"
+    # No method has the name that the contract asks for, and `receive any()` answers.
+    anyhow = texts["PaidOwn.hence"].replace("PaidOwn", "Anyhow").replace("  state given", "  interface Door { knock() }\n  endpoint Me using Door\n  state given").replace(
+        "take(to: address, amount: UInt)", "take(to: Me)").replace("send(to, amount) during (receive)", "call to.knock() during (receive)").replace("receive()", "receive any()")
+    write(root, texts | {"Alike.hence": alike, "Anyhow.hence": anyhow, "theorems/All.lean": "import Hence.Theory\nopen Hence.Core Spec\n"
+        + "".join(f'hence_import {x} from "../{x}.hence"\n' for x in (*names, "Alike", "Anyhow"))
+        + "theorem alike (h : Life Alike.spec) (_ : h.calls.length = 1) : h.now.given = h.now.given := rfl\n"
+        + "theorem anyhow (h : Life Anyhow.spec) (_ : h.calls.length = 1) : h.now.given = h.now.given := rfl\n"
+        + "example : neverItself OwnDoor.spec = true ∧ neverItself PaidOwn.spec = false ∧ neverItself Anyhow.spec = false := by native_decide\n"
+        + "theorem never_given (h : Life EtherOwn.spec) (G : Group) (_ : h.others G = []) : h.now.given = 0 := by sorry\n"
+        + "theorem keeps_coins : NoArbitrage Renamed coin := by sorry\n"
+        + "theorem by_methods : NoArbitrage Renamed coin using take, save := by sorry\n"
+        + "theorem others_only (h : Life OwnDoor.spec) : ∀ e ∈ h.entries, e.ctx.sender ≠ h.me := h.never_itself (by native_decide)\n"
         + "theorem wei (h : Life EtherOwn.spec) (G : Group) : h.gain G ether = h.gain G ether := rfl\n"
         + "theorem never (h : Life EtherOwn.spec) (G : Group) (_ : h.others G = []) : h.now.given = h.now.given := rfl\n"
         + "def Alone (h : Life EtherOwn.spec) (G : Group) : Prop := h.others G = []\n"
@@ -1656,17 +1711,20 @@ def itself(root):
         + "theorem sender (h : Life EtherOwn.spec) (a : Address) (_ : ∀ c ∈ h.calls, ∀ x ∈ c.inside, x.ctx.sender = a) : h.now.given = h.now.given := rfl\n"
         + "theorem count (h : Life EtherOwn.spec) (_ : h.calls.length = 1) : h.now.given = h.now.given := rfl\n"
         + "theorem renamed (h : Life Renamed.spec) (G : Group) (_ : h.others G = []) : h.now.coin = h.now.coin := rfl\n"
-        + "theorem word : NoArbitrage Renamed coin := by sorry\n"
         + "theorem silent (h : Life EtherOwn.spec) : h.now.given = h.now.given := rfl\n"
-        + "theorem paid (h : Life PaidOwn.spec) (G : Group) (_ : h.others G = []) : h.now.given = h.now.given := rfl\n"
+        + "theorem paid (h : Life PaidOwn.spec) (_ : h.calls.length = 1) : h.now.given = h.now.given := rfl\n"
         + "theorem twin (h : Life OwnDoor.spec) (G : Group) (_ : h.others G = []) : h.now.coin = h.now.coin := rfl\n"})
-    code, found, said = run(root, search=0)
+    code, found, said = run(root, search=30)
     need(found, said)
-    rows = {r["name"]: [(c["says"].partition(", because ")[0], *c["places"]) for c in r["conditions"] + r.get("afterwards", []) if "call itself" in c["says"]] for r in found["theorems"]}
-    ether, coin = [("EtherOwn does not call itself here", "take calls give, line 8")], [("Renamed does not call itself here", "take calls give, line 19")]
-    paid = [("PaidOwn does not call itself here", "take calls receive, line 6")]
-    need(rows == {"paid": paid, "wei": ether, "never": ether, "behind": ether, "outside": ether, "by_hand": ether, "sender": ether, "count": ether, "renamed": coin, "word": coin, "silent": [], "twin": [],
-                  "alike": [("Alike does not call itself here", f"take calls {ALIKE[0]}, line 8")]}, f"who can call itself: {said}")
+    rows = {r["name"]: r for r in found["theorems"]}
+    need(code == 3 and [rows[n]["status"] for n in ("never_given", "keeps_coins", "others_only")] == ["false", "false", "proved"], f"who can call itself: {said}")
+    need([c["method"] for c in rows["never_given"]["counterexample"]["calls"]] == ["constructor", "take", "give"], f"the call to itself: {rows['never_given']}")
+    says = {n: [(c["says"].partition(", because ")[0], *c["places"]) for c in r["conditions"] + r.get("afterwards", []) if "call itself" in c["says"]] for n, r in rows.items()}
+    ether = [("EtherOwn does not call itself here", "take calls give, line 8")]
+    need(says["paid"] == [("PaidOwn does not call itself here", "take calls receive, line 6")], f"a payment to itself: {says['paid']}")
+    need(says["anyhow"] == [("Anyhow does not call itself here", "take calls knock, line 8")], f"a call that `receive any()` answers: {says['anyhow']}")
+    need(says["alike"] == [("Alike does not call itself here", f"take calls {ALIKE[0]}, line 8")], f"another name with the same selector: {says['alike']}")
+    need({n for n, x in says.items() if x} == {"outside", "by_hand", "sender", "count", "by_methods", "alike", "paid", "anyhow"} and all(x in ([], ether) for n, x in says.items() if n not in ("by_methods", "alike", "paid", "anyhow")), f"which statements a call to itself can escape: {says}")
 
 
 def stops(root):
@@ -1682,6 +1740,11 @@ def stops(root):
     need(step.get("method") == "apply" and not step["reached"] and "planned = " in step["text"], f"the state that breaks the step: {said}")
     human = "\n".join(core_theorem.show([row], []))
     need("an induction over the calls stops at apply:" in human and "an invariant is missing that excludes it" in human, f"what the reader sees: {human}")
+    # An interpreted search tries less, and its row says so.
+    need(step and row["search"]["tactics"] == "compiled" and core_theorem.SLOW not in human, f"a compiled search: {human}")
+    code, found, said = run(root, "--tactics", "interpreted")
+    [slow] = found["theorems"]
+    need(code == 3 and slow["search"]["tactics"] == "interpreted" and core_theorem.SLOW in "\n".join(core_theorem.show([slow], [])), f"an interpreted search: {said}")
     # With the invariant the statement is proved.
     write(root, {"Fee.hence": source.replace("uint256\n", "uint256\n  invariant planned <= 100\n", 1)})
     code, found, said = run(root)
@@ -1695,7 +1758,7 @@ def deployed(root):
 
 
 def main():
-    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, unlocked=unlocked, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming, parts=parts_of_a_table)
+    parts = dict(honest=honest, complete=complete, library=library, empty=empty, unclear=unclear, unlocked=unlocked, joined=joined, apart=apart, ready=ready, small=small, late=late, functions=functions, forged=forged, silent=silent, disguised=disguised, unreadable=unreadable, missing=missing, together=together, answers=answers, narrow=narrow, itself=itself, brought=brought, conditions=conditions, constructors=constructors, blanks=blanks, versions=versions, stops=stops, unseen=unseen, words=words, forms=forms, families=families, window=window, packages=deployed, seeming=seeming, parts=parts_of_a_table)
     if unknown := [x for x in sys.argv[1:] if x not in parts]:
         raise SystemExit(f"no part {', '.join(unknown)}. There are {', '.join(parts)}")
     # `packages` starts with `honest`, which is not run twice.

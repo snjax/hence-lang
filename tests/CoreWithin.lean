@@ -43,7 +43,7 @@ theorem door_shut : ∀ h : Life OwnDoor.spec, ∀ G : Group, h.others G = [] �
   intro h G alone
   have := h.gain_within G h.now.coin (J := fun (a : OwnDoor.State) g => g ≤ 0)
     (fun (a : OwnDoor.State) g => g ≤ 0) (fun c => c.sender ∈ h.outside G)
-    (by simpa [Life.others,List.filter_eq_nil_iff] using alone) ?_ ?_ ?_
+    (Life.only_members alone (by native_decide)) ?_ ?_ ?_
   · exact this
   · rintro c b - - - made
     simp [Spec.paidIn_nonneg]

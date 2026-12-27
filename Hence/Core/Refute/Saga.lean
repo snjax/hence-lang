@@ -19,21 +19,21 @@ instance : Inhabited Core.Spec := ⟨{name := "", tables := [], creation := {nam
 
 def Step.call (e : Step) : Call := ({toStep := e} : Entry).call
 
-/-- `x` asks for the call `d` and has its results. -/
-def isCall (x : Act) (d : Call) : Bool :=
-  x.request.to = some d.ctx.self ∧ x.request.ether = d.ctx.value ∧ x.request.input = d.input ∧ x.reply = .returned d.result.values
+/-- `x` asks the contract `q` for the call `d` and has what the caller reads of its results. -/
+def isCall (q : Core.Spec) (x : Act) (d : Call) : Bool :=
+  x.request.to = some d.ctx.self ∧ x.request.paid = d.ctx.value ∧ x.request.seen q = d.input ∧ x.reply = x.request.hears (declares q d.input) d.result.values
 
 section
 variable {ι : Type} [DecidableEq ι]
 
-def matched (them : List Nat) (me : Nat) (c : Call) (inner : List (ι × Call)) : Bool :=
+def matched (p : ι → Core.Spec) (them : List Nat) (me : Nat) (c : Call) (inner : List (ι × Call)) : Bool :=
   let asked := c.acts.filter fun x => x.request.to.any (them.contains ·)
   let made := inner.filter fun d => d.2.ctx.sender = me
-  asked.length = made.length && (asked.zip made).all fun q => isCall q.1 q.2.2
+  asked.length = made.length && (asked.zip made).all fun q => isCall (p q.2.1) q.1 q.2.2
 
 omit [DecidableEq ι] in
-theorem matched_sound {them : List Nat} {me : Nat} {c : Call} {inner : List (ι × Call)} (h : matched them me c inner = true) :
-    Matched them me c inner := by
+theorem matched_sound {p : ι → Core.Spec} {them : List Nat} {me : Nat} {c : Call} {inner : List (ι × Call)} (h : matched p them me c inner = true) :
+    Matched p them me c inner := by
   simp only [matched,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true] at h
   refine ⟨h.1,fun q m => ?_⟩
   have := h.2 q m
@@ -62,7 +62,7 @@ def good (p : ι → Core.Spec) (me : ι → Nat) (them : List Nat) : List ι �
     | some i => decide (i ∉ busy) && ({toStep := e} : Entry).good (p i) (me i) (s i) &&
       (!decide (e.ctx.sender ∈ them) || busy.head?.any fun j => e.ctx.sender = me j) &&
       inner.good p me them (i :: busy) s && (inner.calls members).all (fun d => d.2.ctx.time = e.ctx.time) &&
-      matched them (me i) e.call (inner.calls members) &&
+      matched p them (me i) e.call (inner.calls members) &&
       rest.good p me them busy fun j => if j = i then e.after else inner.last members s j
 
 theorem turns {p : ι → Core.Spec} {me : ι → Nat} {them : List Nat} : ∀ {c : Scene} {busy : List ι} {s : ι → Store},

@@ -15,8 +15,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs/cli.md"
 COUNTER = """contract Counter {
-  state total: uint256
-  external add(n: uint256) { require n > 0 total += n }
+  state total, most: uint256
+  constructor() { most = 10^6 }
+  external add(n: uint256) { require n > 0 && n <= most total += n }
 }
 """
 GROWS = """import "Counter.hence"

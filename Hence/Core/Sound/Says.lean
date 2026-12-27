@@ -7,21 +7,6 @@ namespace Hence.Core
 
 namespace Abi
 
-/-- Computed: an answer with these types can be read back without loss. -/
-def plain (outs : List Spec.Slot) : Bool :=
-  outs.all Slot.static && (Spec.flat outs).all fun s => fits s.wire
-
-/-- The same types on the wire. Names do not matter, and a caller may take a truth value for an
-    acknowledgement. -/
-def Slot.like (mine theirs : Spec.Slot) : Bool :=
-  mine.ty == theirs.ty && mine.count == theirs.count &&
-    (mine.wire == theirs.wire || mine.wire == .ack && theirs.wire == .bool)
-
-def alike : List Spec.Slot → List Spec.Slot → Bool
-  | [], [] => true
-  | a :: as, b :: bs => Slot.like a b && alike as bs
-  | _, _ => false
-
 /-- Computed: this contract has the method that an interface describes. -/
 def offers (p : Core.Spec) (sig : Spec.Signature) : Bool :=
   p.methods.any fun m => m.canonical == sig.canonical && m.view == sig.view && alike sig.inputs m.inputs &&

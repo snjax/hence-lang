@@ -1,4 +1,5 @@
 import Hence.Core.Tactic.Ordered
+import Hence.Core.Tactic.Report
 
 /-!
 What the normal form of a path's facts tells the goals on that path: comparisons that stayed open, and the
@@ -38,6 +39,9 @@ structure Found where
   examples : Array (LocalContext × Array (Expr × Nat) × Bool) := #[]
   /-- An attempt met a cap `if K < x then K else x` and did not use what it says about `x`, see `hence.core.caps`. -/
   capped : Bool := false
+  /-- The hard questions of the path, as hashes: those that went to both solvers. A question that multiplies unknowns goes
+  to one solver, which counts its work, so it is none of them. -/
+  hard : Ordered.Set UInt64 := {}
   deriving Inhabited
 
 structure Known where
@@ -71,5 +75,15 @@ def store : CoreM (IO.Ref Found) := do
   let r ← IO.mkRef {}
   replace {k with found := some r}
   return r
+
+/-- How many hard questions this path has asked. -/
+def hard : CoreM Nat := do
+  let some store := (← known).found | return 0
+  return (← store.get).hard.size
+
+/-- Whether the path has reached the limit of such questions. -/
+def tired : CoreM Bool := do
+  let most := Verify.hence.core.questions.get (← getOptions)
+  return 0 < most && most ≤ (← hard)
 
 end Hence.Core.Tactic.Undecided

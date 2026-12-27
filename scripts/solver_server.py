@@ -2,6 +2,7 @@
 
 Each line holds a number and then SMT-LIB declarations and assertions. The answer is the same number with unsat, sat
 or unknown; an error is unknown as well. Only unsat is ever used as a proof, and only for the question with this number.
+A line behind it says hard if the query went to both solvers, and easy otherwise. That only depends on the work of the first try.
 
 An easy query goes to Z3 alone. A hard one goes to Z3, case by case, and to cvc5 at the same time, and the
 first answer counts. These queries are linear. One that multiplies unknowns says so in its first word and
@@ -111,6 +112,12 @@ def limited(seconds=SECONDS, clock=CLOCK):
 
 
 def answer(text):
+    """What is known about the facts."""
+    return reply(text)[0]
+
+
+def reply(text):
+    """The answer, and whether the query was hard."""
     try:
         return decide(text)
     finally:
@@ -121,21 +128,21 @@ def decide(text):
     products, text = text.startswith("products "), text.removeprefix("products ")
     quick, text = text.startswith("quick "), text.removeprefix("quick ")
     if not re.fullmatch(r"[a-zI0-9()\s+*<=>-]+", text):
-        return "unknown"
+        return "unknown", False
     query = Query(text)
     if len(query.facts) != text.count("(assert "):
-        return "unknown"
+        return "unknown", False
     if products:
-        return name(query.ask(PRODUCTS, query.facts, "QF_NIA"))
+        return name(query.ask(PRODUCTS, query.facts, "QF_NIA")), False
     # The names of sums are d0, d1 and so on. They must not occur yet.
     if re.search(r"\bd\d", text):
-        return "unknown"
+        return "unknown", False
     if quick:
-        return name(query.check(QUICK))
+        return name(query.check(QUICK)), False
     said = query.check(FIRST)
     if said == z3.unknown:
-        return race(lambda: name(query.cases()), lambda: other(text))
-    return name(said)
+        return race(lambda: name(query.cases()), lambda: other(text)), True
+    return name(said), False
 
 
 def name(said):
@@ -198,8 +205,8 @@ if __name__ == "__main__":
         limited()
         number, _, text = line.partition(" ")
         try:
-            said = answer(text)
+            said, hard = reply(text)
         except z3.Z3Exception:
-            said = "unknown"
+            said, hard = "unknown", True
         limited(0, 0)
-        print(number, said, flush=True)
+        print(f"{number} {said}\n{'hard' if hard else 'easy'}", flush=True)

@@ -7,11 +7,14 @@ import Hence.Core.Theory.Uncounted
 and the same theorems about histories. -/
 open Hence.Core
 
-/-! The library and the search for counterexamples know specifications only. Bytecode, gas and the layout of the storage belong to other modules. -/
+/-! The library and the search for counterexamples know specifications only. Bytecode, gas and the layout of the storage belong to other modules. What one
+contract hears of another one travels as bytes, so these modules about the encoding of calls and answers belong to the meaning. -/
 open Lean in
 #eval show CoreM Unit from do
+  -- `Exec.Abi` takes the type of a log from `EVM.Storage`, and the machine comes along with it.
+  let encoding := [`Hence.Core.Exec.Abi,`Hence.Core.Exec.Answer,`Hence.EVM.Bytes,`Hence.EVM.Keccak,`Hence.EVM.Machine,`Hence.EVM.Replay,`Hence.EVM.Path,`Hence.EVM.Storage]
   for m in (← getEnv).header.moduleNames do
-    if (`Hence).isPrefixOf m && !([`Hence.Theory,`Hence.Core.Spec,`Hence.Core.Theory,`Hence.Core.Refute].any (·.isPrefixOf m)) then
+    if (`Hence).isPrefixOf m && !encoding.contains m && !([`Hence.Theory,`Hence.Core.Spec,`Hence.Core.Theory,`Hence.Core.Refute].any (·.isPrefixOf m)) then
       throwError "the theory of specifications imports {m}"
 
 -- `names` is a method here and also something that the import defines

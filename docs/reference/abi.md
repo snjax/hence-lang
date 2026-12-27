@@ -185,7 +185,7 @@ Rejected  source
     line 2: address cannot travel as uint256
 ```
 
-Meaning: [`travel`](../../Hence/Core/Spec/Resolve.lean) has the choices for each type, and [`Abi.results`](../../Hence/Core/Sound/Calls.lean) reads an answer with `bool?`.
+Meaning: [`travel`](../../Hence/Core/Spec/Resolve.lean) has the choices for each type, and [`Abi.results`](../../Hence/Core/Exec/Answer.lean) reads an answer with `bool?`.
 
 ## Another name outside
 

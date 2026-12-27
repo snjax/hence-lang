@@ -32,8 +32,14 @@ def reasons(rows):
             yield f"  {place(r)}: {r['condition']}" if r["line"] else f"  {r['condition']}"
 
 
+def left(methods, reason):
+    """Where the proof stayed open, and whether one path asked too many hard questions."""
+    most = reason.get("questions")
+    return (", ".join(methods) or "not in a method") + f". One path asks {most} hard questions" * bool(most)
+
+
 def slots(found):
-    """Which fields share a storage slot, or why none does although the compiler can do that."""
+    """Which fields share a storage slot, or why none does although the compiler can do that. The same for the fields in the code."""
     storage = found["storage"]
     if storage.get("shared"):
         yield f"Fields that share a slot: {'; '.join(map(', '.join, storage['shared']))}."
@@ -42,7 +48,12 @@ def slots(found):
     elif storage.get("asked"):
         yield "Each field has a slot of its own, because the build was told so with --apart."
     elif "apart" in storage:
-        yield f"Each field has a slot of its own. Where fields share a slot, a proof stays open: {', '.join(storage['apart']) or 'not in a method'}."
+        parted = storage.get("parted", {})
+        fields = "; ".join(map(", ".join, parted.get("fields", ())))
+        yield f"Each field has a slot of its own. Where fields share a slot{fields and f' ({fields})'}, a proof stays open: {left(storage['apart'], parted)}."
+    if stored := storage.get("stored"):
+        yield (f"Only the constructor writes {', '.join(stored['fields'])}, and still they have slots. Where they stand in the code, "
+               f"a proof stays open: {left(stored['methods'], stored)}.")
 
 
 def closer(row):

@@ -715,8 +715,7 @@ def unseen(project, r):
     found, place, many = {}, line_places(project, project.modules[r["module"]]), len(r["about"]) > 1
     for x in r["gaps"]:
         kind, token, field, method = (x[k] for k in ("kind", "token", "field", "method"))
-        # `its_own_calls` speaks of the calls to itself, whichever token it is.
-        if kind in ("me", "itself"):
+        if kind == "me":
             continue
         if kind in ("unread", "form"):
             why = "The form of this gain is not known" if kind == "form" else "This theorem names no source"
@@ -768,6 +767,8 @@ def abreast(project):
 
 
 LATE = "the limit in time"      # what `ran` says then
+# Beside each search that found nothing, since the reader takes "open" for more than it is there.
+SLOW = "this search ran interpreted and tried fewer histories than compiled tactics try in the same time, so it can have missed a counterexample that they find"
 PARTS = "HenceSure"     # the modules about one source, which no file of a user imports
 
 
@@ -1161,28 +1162,13 @@ def its_history(x):
 
 def its_gains(x):
     if x.r["gaps"]:
-        found = [*own_units(x.project, x.r), *unseen(x.project, x.r)]
-        # The next check has these, with a condition for each.
-        return found or (CONFIRMED if all(y["kind"] == "itself" for y in x.r["gaps"]) and x.r["own"] else None)
+        return [*own_units(x.project, x.r), *unseen(x.project, x.r)] or None
     return CONFIRMED if x.r["gaps"] == [] and x.r["gains"] > 0 else None
 
 
-def its_answers(x):
-    """In a common history a call succeeds only if both contracts give the method the same name and results of the same shape. On the chain the
-    selector decides, and the call can succeed anyway."""
-    if x.r["common"] is False:
-        return CONFIRMED if x.r["unheard"] == [] else None
-    found = {}
-    for y in x.r["unheard"]:
-        one, other = x.contract(y["spec"]), x.contract(y["other"])
-        says = f"no call of {y['asked']} by {one} succeeds at {other}, because {other} has {y['given']}. A history has no such call, since the declarations differ, and on the chain it can succeed"
-        found.setdefault(says, {})[x.at(y["spec"])(y["line"])] = None
-    return [dict(about="answers", says=says, places=list(at), helps="The search for a history that breaks a theorem plays no such call either") for says, at in found.items()] or (CONFIRMED if x.r["common"] is True and x.r["unheard"] == [] else None)
-
-
 def its_own_calls(x):
-    """A call of a contract to itself has the contract as its caller, which is no member of any group. So a premise that the others do nothing
-    leaves it out, in whatever words. The audit names these calls for every statement that speaks about more than the states of a history."""
+    """A call of a contract to itself has the contract as its caller, which is no member of any group. `h.others` knows that, and a premise in
+    other words can leave such a call out. The audit names these calls for every statement that speaks about more than the states of a history."""
     if x.r["own"] == []:
         return CONFIRMED if x.r["others"] in (True, False) else None
     found = {}
@@ -1190,7 +1176,7 @@ def its_own_calls(x):
         contract = x.contract(y["spec"])
         within = f"{contract}.{y['within']}" if len(x.r["about"]) > 1 else y["within"]
         found.setdefault(contract, {})[f"{within} calls {y['method']}, {x.at(y['spec'])(y['line'])}"] = None
-    return [dict(about="gain", says=f"{name} does not call itself here, because the caller of such a call is the contract, and h.others counts it as one of the others", places=list(at)) for name, at in found.items()] or None
+    return [dict(about="gain", says=f"{name} does not call itself here, because the caller of such a call is the contract, and a premise about all callers can leave it out. h.others = [] does not", places=list(at)) for name, at in found.items()] or None
 
 
 def its_source(x, name):
@@ -1239,9 +1225,8 @@ CHECKS = [
     ("a history meets its premises", on_contracts, its_history),
     ("each method or field that it names is in the source", lambda x: x.r["contract"] is not False or x.sources, its_names),
     ("the report names what it takes for granted", always, its_assumptions),
-    ("contracts that call each other declare the same results", always, its_answers),
     ("h.gain misses nothing here", lambda x: x.r["spoken"] != 0 or x.r["gains"] != 0 or x.r["gaps"] != [], its_gains),
-    ("the others in the statement are others than the contract itself", always, its_own_calls),
+    ("no premise about all callers leaves out a call of the contract to itself", always, its_own_calls),
 ]
 EACH = [
     ("the source of {} is the text that was read", its_source),
@@ -1414,9 +1399,11 @@ def check(project, packages, limit, clock, jobs, seconds, accepted=()):
                 row |= {"status": "conditional", "accepted": r["name"] in accepted and all(c["about"] != "check" for c in conditions)}
         else:
             row["search"] = {k: v for k, v in tried.items() if k in ("milliseconds", "attempts", "effort", "why", "step")}
+            if "effort" in tried:
+                row["search"]["tactics"] = "compiled" if core.compiled else "interpreted"
         if status in ("open", "assumed"):
             # Nobody should work on a proof of a statement that does not mean what it seems to.
-            row["afterwards"] = [c for c in conditions if c["about"] in ("code", "creation", "gain", "answers")]
+            row["afterwards"] = [c for c in conditions if c["about"] in ("code", "creation", "gain")]
         for x, a, _ in audits if found else ():
             path, _, report, spec = x
             if any(y["name"] == spec["name"] and y != spec for z in row_sources(r) if (y := known.get(z))):
@@ -1523,6 +1510,8 @@ def report_lines(rows, loose, contracts):
             yield "  the proof has a sorry"
         if r["status"] in ("open", "assumed") and "effort" in (tried := r["search"]):
             yield f"  no counterexample among {tried['effort']}, which does not show that it is true"
+            if tried.get("tactics") == "interpreted":
+                yield f"  {SLOW}"
             if "step" in tried:
                 yield f"  an induction over the calls stops at {tried['step']['method']}:"
                 yield from (f"  {x}" for x in tried["step"]["text"].splitlines())
