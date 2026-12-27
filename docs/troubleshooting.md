@@ -23,7 +23,7 @@ Rejected  condition
           (s "supply" [] + 1000000)
 ```
 
-`success 2.7` is the way through the bytecode at which the proof stopped. You do not need it: the method and the line say where to look. Before the call the price of a share is 3/1000000, and after it 4/1333334, which is a little less. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
+`success 2.7` is the way through the bytecode at which the proof stopped. You do not need it: the method and the line say where to look. It can also be called `start of the loop` or `round of the loop`, although a source has no loops: the bytecode searches for the value of `max ?` or `min ?` in one, and it goes through the members of a list in one. If the report has several conditions, begin with those that show numbers. The others are often a consequence of the same mistake. Before the call the price of a share is 3/1000000, and after it 4/1333334, which is a little less. A field that keeps its value is only shown if the invariant reads it. Each number of an argument that is a list has the name `to[?]`, because the report does not know its place in the list.
 
 The last lines are the condition as the proof has it. `s "assets" []` is the field `assets` before the call, and `s "Holder.shares" [sender]` the entry of the caller. A `word_5` is a word that the bytecode has read or computed, and the facts below the condition say which one. The long number, here shortened, is 2^256.
 
