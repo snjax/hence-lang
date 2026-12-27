@@ -5004,11 +5004,37 @@ private partial def pinned (g : MVarId) : MetaM MVarId := do
   let some (_,g) ← observing? (substCore g h (symm := false) (clearH := true)) | return g
   pinned g
 
+/-- A zero divisor can be a product of several computed amounts. When all of them
+are positive by their own inputs, reasoning about the other loop results (and
+eventually inventing an optimum for a loop never entered) is unnecessary. Try
+the disjunction with just its definitions and the bounds on those inputs. -/
+private def impossibleZero (g : MVarId) (facts : Array (FVarId × Expr)) : TacticM Bool := do
+  let some (guard,p) := facts.findRev? (fun (_,p) => p.isAppOfArity ``Or 2 && Core.Tactic.asksForZero p)
+    | return false
+  let run := g.withContext do
+    let mut inputs ← numbers p
+    let mut keep := #[guard]
+    for (x,rhs,h) in (namesOf facts).reverse do
+      if inputs.contains x then
+        inputs ← numbers rhs inputs
+        keep := keep.push h
+    let mut drop := #[]
+    for (h,t) in facts do
+      if keep.contains h then continue
+      if (t.isAppOf ``LT.lt || t.isAppOf ``LE.le || notZero t true) &&
+          (← numbers t).all inputs.contains then continue
+      drop := drop.push h
+    let small ← Core.Tactic.clearAll (← g.exfalso) drop
+    unless ← Core.Tactic.closes small do throwError "zero remains possible"
+  return (← attempt run (share := 32)).isSome
+
 /-- Follows the specification from the normal form of a path. If no values satisfy the facts of the code, they may
 contradict each other before the specification says anything. It would then ask for numbers that do not exist, and each
 of these searches is longer than this one. -/
 private def followShort (k : Known) (g : MVarId) (valid s : FVarId) : TacticM Unit := do
-  let known := (← g.withContext factsOf).filterMap fun (_,p) => if foreign p then none else some p
+  let facts ← g.withContext factsOf
+  if ← stage "zero divisor" (impossibleZero g facts) then return
+  let known := facts.filterMap fun (_,p) => if foreign p then none else some p
   if ← stage "barren" <| g.withContext <| Core.Tactic.barren known then
     let effort := (← readThe Core.Context).maxHeartbeats / 1000
     if (← stage "excluded" <| excluded g (if effort = 0 then 100000 else effort/10)).1 then return

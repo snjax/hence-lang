@@ -7,6 +7,14 @@ set_option linter.unusedVariables false
 set_option maxRecDepth 10000
 namespace Hence.Core.Tactic.Tests
 
+/-! A proportional withdrawal rounded up to whole units still leaves a positive
+net reserve after a capped fee. This rules out the zero-divisor branch. -/
+
+example (x y a b z w r : Nat) (hb : b < a) (h : x ≠ 0) (h' : r ≤ 5000)
+    (hz : z = (1000*x + 1000*(x*((y*(a-b)+(a-b)-1)/a)))/(1+y))
+    (hw : w = if z < x * 1000 then x*1000 - z else z - x*1000)
+    (hf : x*1000 - 3*r/8*w/10000 = 0) : False := by core_arith
+
 /-! Products with a bounded sum. -/
 
 example (l r : Nat) (h : l+r ≤ 100) : r*l ≤ 2500 := by core_arith
