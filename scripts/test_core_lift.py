@@ -139,6 +139,20 @@ def assembled(text):
     return bytes.fromhex("".join("5b" if w[-1] == ":" else f"60{at[w[1:]]:02x}" if w[0] == "@" else w for w in words))
 
 
+def identity():
+    """A gas hint for a copy through address 4 must cover the same account cost as symEcho."""
+    bad = []
+    for size in (0, 1, 32, 33):
+        for opcode, value in (("f1", "6000"), ("fa", "")):
+            # Six or five PUSH1 instructions, GAS, CALL or STATICCALL, POP, STOP.
+            code = bytes.fromhex(f"60{size:02x}600060{size:02x}6000{value}60045a{opcode}5000")
+            expected = 3*(6 if value else 5) + 2 + 2600 + 15 + 3*((size+31)//32) + 2 + files.memory(size)
+            got = files.price(walk.Walk(code).run(data=False))
+            if got != expected:
+                bad.append(f"copy {size} bytes via {opcode}: gas {got}, expected {expected}")
+    return bad
+
+
 def fallback():
     """Comparing the effects of empty, short and unknown calls also catches changes of storage."""
     bad = []
@@ -447,7 +461,7 @@ def main():
     with Pool(a.jobs) as pool:
         found = pool.map(gaps, folders, chunksize=2)
     stored = json.loads(STORED.read_text()) if STORED.is_file() else {}
-    now, texts, wrong = {}, collections.defaultdict(set), live() + rest() + mixed() + structs() + fallback() + shared() + behind() + named() + filled() + folded() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
+    now, texts, wrong = {}, collections.defaultdict(set), live() + rest() + mixed() + structs() + identity() + fallback() + shared() + behind() + named() + filled() + folded() + spelt() + apart() + closed() + lengths() + little() + rounds() + housed() + asked() + ordered() + exchange()
     for f, (missing, text) in zip(folders, found):
         name = f"{f.parent.name}/{f.name}"
         now[name] = missing

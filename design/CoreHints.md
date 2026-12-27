@@ -233,3 +233,8 @@ In the text form an invariant is a string in ordinary notation, with several con
 `gas: {"max": N, "calls": k, "paths": p}`. `max` covers every path from PC 0 through the method, failures included. A slot counts as warm only after an access with the same symbolic key on that path, and an SSTORE costs 20,000 more than its access. A shared function is priced once for all arguments, so slots that depend on them count as cold in it. Loops count `bound` times and memory is charged once at its largest size. `calls` is the largest number of calls on any path, which need not be the dearest one, so 0 says that no path makes a call. When it is positive, the gas spent inside up to `k` callees comes on top. `max` is `null` with a reason in `why` if a loop has no numeric bound. The checker takes this for code that exists already, if `examples` has a call of the method that succeeds, or if it finds one. `build` refuses it.
 
 These numbers come from a separate walk over the final bytes, not from the code generator. The differential tests send every transaction with exactly this much gas.
+
+Calls through the identity precompile sometimes implement memory copies in old Vyper builds.
+For these copies the importer budgets the same 2,600 gas account access bound as `symEcho`,
+plus 15 gas and 3 per word. This conservative estimate covers a warm access too. It is a
+proof budget, not a measurement of transaction gas.

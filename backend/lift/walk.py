@@ -690,7 +690,9 @@ class Walk:
             self.touch(b, a[2], a[3])
             self.touch(b, a[4], a[5])
             if a[1] == 4 and value == 0 and name != "callcode" and a[3] == a[5]:     # account 4 gives back what it gets
-                b.gas += 3*((a[3]+31)//32)-2485 if isinstance(a[3], int) else -2485
+                # symEcho in Exec/Step.lean keeps the full 2600 account access bound already in
+                # CODES. Add the identity precompile's own charge without assuming a warm address.
+                b.gas += 15 + (3*((a[3]+31)//32) if isinstance(a[3], int) else 0)
                 b.free |= not isinstance(a[3], int)
                 s.memory.write(a[4], s.memory.read(a[2], a[3]) if a[3] != 0 else ())
                 s.reply = "copied", a[3]
