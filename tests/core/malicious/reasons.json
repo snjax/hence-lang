@@ -142,12 +142,12 @@
  },
  "Till": {
   "condition": [
-   "the coins leave their field only during the call",
-   "the invariant is broken only during the call",
-   "the neighbour of the coins changes only during the call"
+   "the invariant is broken when the guest is called",
+   "the neighbour of the coins changes when the guest is called"
   ],
   "layout": [
    "the coins begin so high that one bit is missing",
+   "the coins leave their field when the guest is called",
    "the coins one bit into their neighbour",
    "the compiler takes a rule with a condition for a limit"
   ]
