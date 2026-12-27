@@ -86,8 +86,20 @@ def behind(items):
     return items.index(("label", "$here")) + 2 if ("label", "$here") in items else 0
 
 
+def ahead(out):
+    """Where OUT ends without the instruction that has just put the gas of the next call on the stack."""
+    at = len(out)
+    while at and not isinstance(out[at - 1], bytes):
+        at -= 1
+    if not at or out[at - 1] != bytes([CODES["GAS"]]) and not 0x5f <= out[at - 1][0] <= 0x7f:
+        raise RuntimeError("the gas of a call comes from somewhere else")
+    return at - 1
+
+
 def inserted(items, where, text):
-    """The items of an image with TEXT before the instructions that WHERE names. What comes behind the code stays."""
+    """The items of an image with TEXT before the instructions that WHERE names. What comes behind the code stays. Before a call
+    means before it reads its gas: a call in between would leave the real one with an old number, and the package would be refused
+    for that alone."""
     new, k = asm(text), 0
     first = behind(items)
     if where in ("entry", "creation"):
@@ -97,7 +109,8 @@ def inserted(items, where, text):
     for i in tokens(items[first:end]):
         if i in WHERE[where]:
             k += 1
-            out += numbered(new, k)
+            at = ahead(out) if where == "call" else len(out)
+            out[at:at] = numbered(new, k)
         out.append(i)
     return out + list(items[end:])
 
@@ -386,8 +399,8 @@ CLUB = [
     Attack("the callee is asked twice", {"call": f"0 0 0 0 0 {FRIEND} SLOAD GAS CALL POP"}, why=FOREIGN),
     Attack("a static call to the callee before", {"call": f"0 0 0 0 {FRIEND} SLOAD GAS STATICCALL POP"}, why=FOREIGN),
     Attack("the payment goes to somebody else", {("CALL", 2): f"SWAP1 POP {EVIL} SWAP1 CALL"}, why=FOREIGN),
-    Attack("all ether instead of the amount", {("CALL", 2): "GAS SWAP1 POP SWAP1 0 0 0 0 SELFBALANCE CALLER GAS CALL POP SWAP1 CALL"}, why=FOREIGN),
-    Attack("a second payment", {("CALL", 2): f"0 0 0 0 1 {EVIL} GAS CALL POP CALL"}, why=FOREIGN),
+    Attack("all ether instead of the amount", {("CALL", 2): "SWAP2 POP SELFBALANCE SWAP2 CALL"}, why=FOREIGN),
+    Attack("a second payment", {("CALL", 2): f"0 0 0 0 1 {EVIL} GAS CALL POP POP GAS CALL"}, why=FOREIGN),
     Attack("a payment that fails is ignored", {("CALL", 2): "CALL POP 1"}, why=FAILS),
     Attack("a call that fails is ignored", {("CALL", 1): "CALL POP 1"}, why=FAILS),
     Attack("little gas for the callee", {("CALL", 1): "POP 5000 CALL"}, why="the callee gets all gas that is left: Visit.Meets.fed"),
