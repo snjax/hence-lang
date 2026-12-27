@@ -229,6 +229,24 @@ def mistaken():
     return bad
 
 
+def counted():
+    """The importer can try a counted loop without a cut. An unrelated head still needs one."""
+    from unittest.mock import patch
+    methods = ["auto()", "given()", "unknown()"]
+    c = SimpleNamespace(spec={"methods": [{"signature": n} for n in methods]})
+    heads = [{"method": n, "pc": pc} for pc, n in enumerate(methods, 1)]
+    search = {"cuts": [], "counted": [1], "missing": []}
+    with TemporaryDirectory(prefix="hence-import-") as folder, patch.object(core_prove.loops, "look", return_value=search), \
+            patch.object(core_prove, "prove_some", return_value={"status": "partial"}) as verify:
+        work = Path(folder)
+        (work/"lift.json").write_text(json.dumps({"heads": heads, "problems": []}))
+        (work/"link.json").write_text(json.dumps({"counted": [2]}))
+        report = core_prove.proof(work, None, [], methods, True, {}, c, SimpleNamespace(jobs=1))
+        if verify.call_args.args[2] != methods[:2] or [x["method"] for x in report["open"]] != methods[2:]:
+            return [f"counted loops: {report}"]
+    return []
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("filter", nargs="?", default="", metavar="PATTERN")
@@ -267,7 +285,7 @@ def main():
                 STORED.write_text("{\n"+",\n".join(f" {json.dumps(n)}: {json.dumps(x)}" for n, x in rows.items())+"\n}\n")
         bad = [m for ms in pool.map(wrong, [f for f in folders if not a.all and re.search("(Counter|Token)/solc-0.8.36-legacy-off" if a.filter else "Counter/solc-0.8.36-legacy-off", str(f))]) for m in ms]
     if not a.filter:
-        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+once()+deposits()+leftover()+mistaken()
+        bad += [x for row in OUTSIDE for x in outside(FOLDER/row[0], row[1:])]+once()+deposits()+leftover()+mistaken()+counted()
     for contract, rows in sorted(((c, [x for n, x in found.items() if n.startswith(c+"/")]) for c in {n.partition("/")[0] for n in found})):
         why = collections.Counter(w for x in rows for w in x)
         print(f"{contract}: {sum(not x for x in rows)} of {len(rows)} drafts agree with the bytes", *(f"  {n} {w}" for w, n in why.most_common()), sep="\n")

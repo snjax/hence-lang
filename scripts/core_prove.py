@@ -166,6 +166,10 @@ def proof(work, file, lines, good, complete, shown, c, a):
     lifted, link = (json.loads((work/n).read_text()) for n in ("lift.json", "link.json"))
     found = loops.look(work, c.spec | {"methods": [m for m in c.spec["methods"] if m["signature"] in good]}, a.jobs)
     known = {x["pc"] for x in found["cuts"]+link.get("cuts", [])}
+    # A counted loop needs no cut. Let the bytecode checker validate the count
+    # instead of refusing the method before it reaches the checker.
+    known.update(found["counted"])
+    known.update(link.get("counted", []))
     stuck = {x["method"]: f"the lifter stops at pc {x['pc']}: {x['why']}" for x in lifted["problems"]}
     stuck |= {h["method"]: f"nobody has said what the loop at pc {h['pc']} keeps" for h in lifted["heads"] if h["pc"] not in known}
     if complete and not stuck:
