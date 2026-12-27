@@ -288,13 +288,16 @@ class Hints(unittest.TestCase):
 
         def decided(g, terms, branch, between):
             out = real(g, terms, branch, between)
-            if (condition := g.blocks[branch].term[1]) in g.spilled:
+            # a graph without words in memory does not say so
+            if (condition := g.blocks[branch].term[1]) in getattr(g, "spilled", {}):
                 seen.append(condition in out)
             return out
         with tempfile.TemporaryDirectory() as folder, patch.object(hints, "decided", decided):
             path = pathlib.Path(folder, "Sold.hence")
             path.write_text(SOLD)
-            compiled(path)
+            # No method writes the parts, so they would stand in the code and leave enough room on the stack.
+            codegen.compile(stock.lower(json.loads(core.specification(path)))[0],
+                            codegen.Options(packing=False, fixed=False), library={})
         self.assertTrue(seen, "no branch of this source tests a word in memory any more")
         self.assertTrue(all(seen))
 
