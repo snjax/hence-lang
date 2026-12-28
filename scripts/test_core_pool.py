@@ -139,7 +139,7 @@ class Worlds:
             f"{m.split('.')[1]} {sum(xs)//len(xs):,}" for m in methods if (xs := self.gas.get(m))) + f"; {self.pair.claimed} calls with exactly the promised gas")
 
 
-PACKAGES = core_unproved.Packages()
+PACKAGES = None  # The command sets this after parsing --packages.
 
 
 def build(path, callees=(), **other):
@@ -155,7 +155,9 @@ def apart(w, sender, spec):
     """The same contract with its shared mathematics in a library, which is deployed first."""
     source, = (p for p in core_unproved.CASES if p.stem == spec["name"])
     nonce = int(w.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
-    out, other, _ = PACKAGES.build(source, address=interp.create_address(sender, nonce))
+    # Independent scenarios can run in forked workers. Never inherit an output directory.
+    with core_unproved.Packages() as packages:
+        out, other, _ = packages.build(source, address=interp.create_address(sender, nonce))
     w.place(sender, other)
     print(f"{spec['name']}: {len(out.runtime):,} B with a library of {len(other.runtime):,} B")
     return spec, out
