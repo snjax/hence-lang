@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.core import cfg, codegen, deadlines, evm, forward, ir, layout, nat, opt, outline as pieces, stack
+from backend.core import cfg, codegen, deadlines, evm, forward, ir, layout, nat, opt, outline as pieces, share, stack
 from backend.core.identity import identity
 from backend.core.outline import share as outline
 
@@ -27,6 +27,22 @@ def fixture(literal=1, extra=False):
                 ir.Node("return", args=(out, test) if extra else (out,))]
         return ir.Method(prefix, (("uint256", arg),), ("uint256",)*(2 if extra else 1), body=body)
     return ir.Program("Branches", methods=[method("a", 1), method("b", literal)])
+
+
+class FieldNames(unittest.TestCase):
+    def test_names_are_local(self):
+        program = ir.parse("""contract Distinct
+storage a() { value: 64 }
+storage b() { value: 8 }
+method set(uint256 x) {
+  sstore a.value (and x 18446744073709551615)
+  sstore b.value (and x 255)
+}
+""")
+        result = share.share(program, codegen.Options(runs=1, width=24))
+        self.assertEqual({name: f.fields for name, f in result.families.items()},
+                         {"a": (("value", 64),), "b": (("value", 8),)})
+        self.assertEqual([n.attrs["family"] for n in result.methods[0].body if n.op == "sstore"], ["a", "b"])
 
 
 class StackArguments(unittest.TestCase):

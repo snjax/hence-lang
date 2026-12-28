@@ -7,6 +7,7 @@ touches costs once, however many of its fields the method uses, and each field n
 A field that nothing limits keeps a word for itself. The certificate proves the limits again from the invariants,
 so a mistake here gives no wrong certificate.
 """
+from collections import Counter
 from dataclasses import replace
 from itertools import combinations
 
@@ -220,9 +221,12 @@ def share(program, options):
     kinds, homes = sizes(program, program.tops, code), {(f.name, x): f for f in program.families.values() for x, _ in f.fields}
     rename, families = {}, {n: [] for n in program.families}
     for (_, transient), fields in kinds.items():
-        # What a contract holds only during a call stays as it is.
-        words = [frozenset([f]) for f in fields] if transient else \
-            [frozenset([f]) for f in fields if f in code]+groups({f: n for f, n in fields.items() if f not in code}, profile)
+        # Raw IR field names are local to a family. Moving two namesakes
+        # to the same family would alias them, even in different words.
+        counts = Counter(name for _, name in fields)
+        fixed = {f for f in fields if transient or f in code or counts[f[1]] > 1}
+        words = [frozenset([f]) for f in fields if f in fixed]
+        words += groups({f: n for f, n in fields.items() if f not in fixed}, profile)
         order = list(fields)
         used = {f: sum(s*t.get(k, 0) for s, _, r, w in profile for t in (r, w) for k in t if k[0] == f) for f in fields}
         for w in sorted(words, key=lambda w: min(map(order.index, w))):
