@@ -1,6 +1,6 @@
 # State of the beta
 
-The [second beta](../BETA.2.md) includes a verified 3pool build, improvements to recovery from bytecode and a framework for proving properties directly from a specification. [Gas measurements](gas.md#3pool-regression-check) cover the same pool histories as beta.1. The proof uses the example tokens and a 64-bit clock. [Import coverage](../BETA.2.md#import-coverage) is specific to the tested compilers and programs.
+The [second beta](../BETA.2.md) includes a verified 3pool build, improvements to recovery from bytecode and a framework for proving properties directly from a specification. [Gas measurements](gas.md#3pool-regression-check) cover the same pool histories as beta.1. The beta.2 proof uses the example tokens and a 64-bit clock. The development build verifies the same specification with the example tokens and the full EVM clock. [Import coverage](../BETA.2.md#import-coverage) is specific to the tested compilers and programs.
 
 ## Earlier results from beta.1
 
