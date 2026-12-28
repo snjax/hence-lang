@@ -144,6 +144,32 @@ class Sparse(unittest.TestCase):
 
 
 class Conditional(unittest.TestCase):
+    def test_merge_preserves_names_from_previous_passes(self):
+        # The second read forwards to the first when the two tests of p merge.
+        def read(v):
+            return ir.Node("sload", (v,), attrs={"family": "time"})
+        n = ir.Node
+        first = n("if", args=("p",), blocks=(
+            [read("hi~1"), n("log", args=("hi~1",)), n("yield")], [n("yield")]))
+        second = n("if", ("z",), ("p",), blocks=(
+            [read("hi~2"), n("yield", args=("hi~2",))], [n("yield", args=(1,))]))
+        names = opt.Names()
+        nodes = opt.inline(ir.Program("Clock"), [first, second, n("return", args=("z",))], names)
+        merged = opt.optimize(nodes, names)
+        self.assertEqual([x.op for x in merged], ["if", "return"])
+        yes, no = merged[0].blocks
+        self.assertEqual([x.op for x in yes], ["sload", "log", "yield"])
+        self.assertEqual(yes[-1].args, yes[0].out)
+        self.assertEqual(no[-1].args, (1,))
+
+    def test_substitution_cycle_is_an_error(self):
+        s = opt.Simplify(opt.Names())
+        s.sub = {"a": "b", "b": "c"}
+        self.assertEqual(s.atom("a"), "c")
+        s.sub["c"] = "a"
+        with self.assertRaisesRegex(ir.IRError, "cyclic SSA"):
+            s.atom("a")
+
     def test_shared(self):
         p = fixture()
         q = outline(p, 1.08)

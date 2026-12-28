@@ -14,10 +14,27 @@ LOADS, STORES = ("sload", "tload", "load"), ("sstore", "tstore", "store")
 class Names:
     def __init__(self):
         self.n = 0
+        self.reserved = set()
+
+    def reserve(self, nodes):
+        """Keep names introduced by earlier passes, including inside branches."""
+        for n in nodes:
+            self.reserved.update(n.out)
+            self.reserved.update(n.args)
+            if n.op == "loop":
+                self.reserved.update(n.attrs["vars"])
+            if n.op == "array":
+                self.reserved.add(n.attrs["array"])
+            for b in n.blocks:
+                self.reserve(b)
 
     def __call__(self, base="t"):
-        self.n += 1
-        return f"{base.split('~')[0]}~{self.n}"
+        stem = base.partition("~")[0]
+        while True:
+            self.n += 1
+            name = f"{stem}~{self.n}"
+            if name not in self.reserved:
+                return name
 
 
 # Inlining
@@ -26,6 +43,11 @@ def inline(program, nodes, names, depth=0, shared=frozenset()):
     """Expand every `invoke` except those of shared functions and give inner definitions fresh names."""
     if depth > 16:
         raise IRError("recursive functions are not supported")
+    names.reserve(nodes)
+    return _inline(program, nodes, names, depth, shared)
+
+
+def _inline(program, nodes, names, depth, shared):
     out = []
     for n in nodes:
         if n.op != "invoke" or n.attrs["function"] in shared:
@@ -34,7 +56,7 @@ def inline(program, nodes, names, depth=0, shared=frozenset()):
                 n = replace(n, attrs=n.attrs | {"pure": pure(program, f.body), "quiet": quiet(program, f.body),
                                                 "writes": conflicts(inline(program, f.body, names, depth+1))},
                             out=tuple(n.out) or tuple(names("_") for _ in range(f.results)))
-            out.append(replace(n, blocks=tuple(inline(program, b, names, depth, shared) for b in n.blocks)))
+            out.append(replace(n, blocks=tuple(_inline(program, b, names, depth, shared) for b in n.blocks)))
             continue
         f = program.functions[n.attrs["function"]]
         body = tail(inline(program, f.body, names, depth+1, shared), f.name)
@@ -254,8 +276,12 @@ class Simplify:
         self.names, self.sub, self.defs = names, {}, {}
 
     def atom(self, a):
+        steps = 0
         while a in self.sub:
+            if steps >= len(self.sub):
+                raise IRError(f"cyclic SSA substitution at {a}")
             a = self.sub[a]
+            steps += 1
         return a
 
     def pure(self, op, args, out, line, seen, emit):
