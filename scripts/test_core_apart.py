@@ -147,7 +147,7 @@ OPEN = dict(line=None, path="", assumptions=[], goal="open", reason="condition")
 class Apart(unittest.TestCase):
     def test_replay_keeps_root_search_options(self):
         pool = ROOT / "examples/core/ThreePool.hence"
-        self.assertEqual(core_unproved.options(pool), dict(clock=64, apart=False, estimates=True))
+        self.assertEqual(core_unproved.options(pool), dict(clock=None, apart=False, estimates=True))
         exchange = ROOT / "examples/core/Exchange.hence"
         self.assertEqual(core_unproved.options(exchange), dict(clock=None, apart=True, estimates=False))
         self.assertTrue(core_unproved.options(ROOT / "examples/fixed/Token.hence")["estimates"])
@@ -274,6 +274,13 @@ class Apart(unittest.TestCase):
         self.assertIn(f"only the constructor writes (owner), since one path asks {core.QUESTIONS} hard questions. Each of them gets a slot now", said)
         out, tried, _ = self.attempts(ALONE_OWNED, {"goal": "first"}, {"goal": "second"})
         self.assertEqual((out, len(tried)), ("second", 2))
+
+    def test_retry_moves_both_digits_together(self):
+        source = (ROOT / "bench/studies/Epoch.hence").read_text()
+        out, tried, _ = self.attempts(source, {}, None)
+        self.assertEqual(len(tried), 2)
+        self.assertEqual(list(map(sorted, self.engraved)), [["cutoff.hi", "cutoff.lo"], []])
+        self.assertEqual(out["stored"]["fields"], ["cutoff.hi", "cutoff.lo"])
 
     def test_few_fields_leave_the_code_one_at_a_time(self):
         for n, (left, stored) in enumerate([(["first", "owner"], None), (["owner"], ["first"]), (["first"], ["owner"]), ([], ["first", "owner"])]):

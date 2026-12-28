@@ -301,6 +301,7 @@ class Stock:
             whole = whole | self.scan(m["body"])
         self.locked = whole.calls
         self.limbs = limbs
+        self.high_bits = {}
         self.immutable = self.tables.keys() - {f for f, _ in whole.writes}
         self.double = set()
         self.assignments = {f for f, k in whole.writes if k == "set"} - {f for f, k in whole.writes if k != "set"}
@@ -392,6 +393,10 @@ class Stock:
 
     def store(self, p, table, keys, amount):
         if table in self.limbs:
+            # The constructor can assign different values on different paths.
+            # A bound above 512 bits still has to pass the usual range check.
+            bits = min(256, (p.hi(amount) >> 256).bit_length())
+            self.high_bits[table] = max(self.high_bits.get(table, 1), bits)
             for suffix, v in zip((".lo", ".hi"), p.words(amount, 2)):
                 p.out.append(Node("sstore", (), (v,), self.place(table+suffix), line=p.line))
             return
@@ -1447,6 +1452,9 @@ class Stock:
         out.methods = [method(m, "method") for m in spec["methods"]]
         if spec["receive"]:
             out.receive, out.any = method(spec["receive"], "receive"), spec.get("any", False)
+        for table, bits in self.high_bits.items():
+            high = table+".hi"
+            out.families[high].fields = ((high, bits),)
         out.functions, out.estimated = self.functions, self.estimated
         out.logical = True
         out.windows = {i: list(w) for w, i in self.windows.items()}

@@ -174,7 +174,6 @@
           "source": "examples/core/ThreePool.hence",
           "long": true,
           "callees": {"Token": "examples/fixed/Token.hence", "CurveLP": "examples/core/CurveLP.hence"},
-          "clock": 64,
           "methods": {
             "constructor": ["require"],
             "get_dy(int128,int128,uint256)": ["reentry", "require", "undefined"],
@@ -189,10 +188,10 @@
             "calc_token_amount(uint256[3],bool)": ["reentry", "require", "undefined", "no-solution", "external-call", "result-width"],
             "ramp_A(uint256,uint256)": ["reentry", "require", "static-write"],
             "stop_ramp_A()": ["reentry", "require", "static-write", "undefined"],
-            "commit_new_fee(uint256,uint256)": ["reentry", "require", "static-write"],
+            "commit_new_fee(uint256,uint256)": ["reentry", "require", "result-width", "static-write"],
             "apply_new_fee()": ["reentry", "require", "static-write"],
             "revert_new_parameters()": ["reentry", "require", "static-write"],
-            "commit_transfer_ownership(address)": ["reentry", "require", "static-write"],
+            "commit_transfer_ownership(address)": ["reentry", "require", "result-width", "static-write"],
             "apply_transfer_ownership()": ["reentry", "require", "static-write"],
             "revert_transfer_ownership()": ["reentry", "require", "static-write"],
             "withdraw_admin_fees()": ["external-call", "reentry", "require", "static-write"],
@@ -223,8 +222,7 @@
             {"kind": "result-width", "methods": ["remove_liquidity_imbalance"], "because": "The pool holds at most 10^30 of each coin, a level is at most three times as large and the burned shares are at most maximum"},
             {"kind": "result-width", "methods": ["get_virtual_price"], "because": "The level is at most 3 * 10^30, so the quotient is at most 3 * 10^48"},
             {"kind": "result-width", "methods": ["get_dy", "exchange"], "because": "At most the balance leaves the pool, and that is at most 10^30"},
-            {"kind": "result-width", "methods": ["A", "ramp_A", "stop_ramp_A"], "because": "The invariants limit the amplification and all rates"},
-            {"kind": "result-width", "methods": ["commit_new_fee", "commit_transfer_ownership"], "because": "Block times are below 2^64"}
+            {"kind": "result-width", "methods": ["A", "ramp_A", "stop_ramp_A"], "because": "The invariants limit the amplification and all rates"}
           ],
           "gasFloor": {
             "comment": "Cancun cost of cold token accounts and of the storage accesses that no implementation can avoid in some valid call",

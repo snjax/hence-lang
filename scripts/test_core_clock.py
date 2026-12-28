@@ -64,12 +64,37 @@ def altered(text, second):
     return text.removesuffix(end) + (VERSIONS if second else FAMILY) + end
 
 
+def check_digits(tmp):
+    """A full-width clock can put a cutoff above 2^256. Check both digits and every copy."""
+    source, folder = ROOT / "bench/studies/Epoch.hence", tmp / "Epoch"
+    out = accept(DRIVER, "build", source, folder, *FAST)
+    need(out["clock"] is None, "an unrequested clock assumption")
+    digits = {(p["field"], p["length"]) for p in out["engraved"]["places"]}
+    need(digits == {("cutoff.hi", 1), ("cutoff.lo", 32)}, "expected a carry and a full word in code")
+    path = folder / "hints.json"
+    original = path.read_text()
+    for change in ("missing", "duplicate", "swapped"):
+        hints = json.loads(original)
+        fields = hints["places"]
+        hi, lo = fields["cutoff.hi"], fields["cutoff.lo"]
+        if change == "missing":
+            del fields["cutoff.lo"]
+        elif change == "duplicate":
+            hi["part"] = "limbLow"
+        else:
+            hi["code"], lo["code"] = lo["code"], hi["code"]
+        path.write_text(json.dumps(hints))
+        reject(DRIVER, f"{change} cutoff digit", "verify", source, folder, *FAST,
+               reasons={"condition"} if change == "swapped" else {"layout"})
+
+
 def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     core.tactics("compiled")
     clock = "--clock", 64
     with TemporaryDirectory(dir=ROOT / ".work", prefix="clock-") as tmp:
         tmp = Path(tmp)
+        check_digits(tmp)
         old, new = SMALL / "Term.hence", SMALL / "TermV2.hence"
         said = accept(DRIVER, "build", old, tmp / "Term", *clock), accept(DRIVER, "build", new, tmp / "TermV2", *clock, "--callee", old, tmp / "Term")
         need([x["clock"] for x in said] == [64, 64], "the report does not state the limit of the time")

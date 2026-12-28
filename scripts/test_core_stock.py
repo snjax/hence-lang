@@ -330,8 +330,12 @@ def answered(m, result):
     return encoded(m["outputs"], result if isinstance(result, tuple) else (result,) if m["outputs"] else ())
 
 
-def stored(spec, state, split=(), limbs=()):
-    """The reference's state as words: a string is its length and its data."""
+def stored(spec, state, split=None, limbs=None):
+    """Reference values as physical words, including escaped times and constructor constants."""
+    if split is None:
+        split = spec.get("split", ())
+    if limbs is None:
+        limbs = spec.get("limbs", ())
     kinds, out = {t["name"]: t["value"] for t in spec["tables"]}, {}
     for (table, keys), v in state.items():
         if kinds[table][0] == "text":
@@ -382,14 +386,19 @@ def logs(spec, address, items):
     return out
 
 
-def field_plan(spec, out):
-    """Identify computed values and check that each compact value has both pieces."""
-    places = out.hints["places"]
+def pieces(places):
+    """Identify logical fields represented by two physical pieces."""
     split = {k.removesuffix(".low") for k, p in places.items() if p.get("part") == "compact"}
     assert {k for k, p in places.items() if p.get("part") == "spill"} == {k+".spill" for k in split}
     limbs = {k.removesuffix(".lo") for k, p in places.items() if p.get("part") == "limbLow"}
     assert {k for k, p in places.items() if p.get("part") == "limbHigh"} == {k+".hi" for k in limbs}
     assert not limbs & split
+    return split, limbs
+
+
+def field_plan(spec, out):
+    """Identify computed values and check that each compact value has both pieces."""
+    split, limbs = pieces(out.hints["places"])
     there = {f.name for p in out.places.values() for f in p.fields} | {field for _, _, (_, field, _) in out.holes}
     assert {k+suffix for k in split for suffix in (".low", ".spill")} <= there
     assert {k+suffix for k in limbs for suffix in (".lo", ".hi")} <= there
@@ -406,6 +415,7 @@ def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
     for p in PEOPLE[:3]:
         ref.ether[p] = 10**24
     gone, split, limbs = field_plan(spec, out)
+    spec = dict(spec, split=split, limbs=limbs)
     stats = {"ok": 0, "reverted": 0, "stuck": 0, "large": 0, "unjudged": 0, "gas": 0}
 
     def same_state(a, b):
@@ -552,6 +562,14 @@ def constructor_limbs():
         prog, _ = stock.lower(spec, clock=clock)
         assert prog.limbs == ({"cutoff"} if clock is None else set())
         out = codegen.compile(prog)
+        if prog.limbs:
+            assert {field for _, _, (_, field, _) in out.holes} == {"cutoff.hi", "cutoff.lo"}
+            assert {w for _, w, (_, f, _) in out.holes if f == "cutoff.hi"} == {1}
+            # If the prover retries with either digit in storage, move both.
+            for f in ("cutoff.lo", "cutoff.hi"):
+                retry = codegen.compile(prog, codegen.Options(stored=((f, f),)))
+                assert not retry.holes
+                field_plan(spec, retry)
         data = selector("active()").to_bytes(4, "big")
         for start in (0, 1, top-delta-1, top-delta, top-delta+1, top):
             world = interp.World(start)
@@ -561,6 +579,28 @@ def constructor_limbs():
                 world.timestamp = now
                 ok, body = world.transact(123, address, data)
                 assert ok and body == int(now < start+delta).to_bytes(32, "big"), (clock, start, now, body)
+
+
+def wide_constants(node):
+    """Exercise carries across the word boundary and a three-byte high piece on the EVM."""
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "Scale.hence"
+        path.write_text("""contract Scale {
+  state x: UInt
+  constructor(v: UInt) { x = v * 65537 }
+  external compare(v: UInt) { return v < x }
+}
+""")
+        spec = export(path)
+    for fixed in (True, False):
+        out = codegen.compile(stock.lower(spec)[0], codegen.Options(fixed=fixed))
+        assert {w for _, w, (_, f, _) in out.holes if f == "x.hi"} == ({3} if fixed else set())
+        for n in (0, 1, MAX // 65537, MAX // 65537 + 1, MAX):
+            limit = min(MAX, n * 65537)
+            values = [0, max(0, limit - 1), limit, MAX]
+            plan = lambda now: ([n], [("compare(uint256)", [v]) for v in values])
+            run = check(node, "Scale", spec, out, 0, 1, plan)
+            assert run and run["ok"] == len(values), (n, fixed, run)
 
 
 def start_of_search():
@@ -686,6 +726,7 @@ if __name__ == "__main__":
     with chain.anvil() as node:
         if not a.files:
             shared_words(node)
+            wide_constants(node)
         for f, plans in PLANS.items() if not a.files else ():
             spec = export(ROOT/f)
             out = codegen.compile(stock.lower(spec)[0], options)

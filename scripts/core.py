@@ -639,6 +639,14 @@ def place(name, p, places):
     return f"({quote(name)}, {{entry := {number(p['entry'])}, field := {number(p['field'])}{part}}})"
 
 
+def code_place(name, p):
+    """Relate a constructor patch to its logical field and digit."""
+    part = p.get("part")
+    if part in ("limbLow", "limbHigh"):
+        return f"{quote(name.rpartition('.')[0])}, part := .{part}"
+    return quote(name)
+
+
 def record(fields):
     return "{\n  " + ",\n  ".join(f"{k} := {v}" for k, v in fields.items()) + "}"
 
@@ -655,7 +663,7 @@ def data(part, limit, clock, initcode, specs, other={}):
                     [*((m["signature"], m) for m in hints["methods"]), *([("receive()", hints["receive"])] if "receive" in hints else [])]),
         "idle": "idle", "block": str(limit), "clock": f"some {clock}" if clock else "none",
               "laws": "core_laws spec", "limits": "limits", **({"unbounded": rows(map(quote, loose))} if loose else {})} | (
-              {"holes": rows(f"{{start := {at}, field := {quote(name)}" + (f", keys := {keys}" if keys else "") + (f", bytes := {n}" if n != 32 else "") + "}"
+              {"holes": rows(f"{{start := {at}, field := {code_place(name, hints['places'][name])}" + (f", keys := {keys}" if keys else "") + (f", bytes := {n}" if n != 32 else "") + "}"
                              for name, at, n, keys in holes)} if holes else {}) | other
     limits = "core_limits limits for spec\n"
     if part.version or part.replaces or part.proxy:
@@ -1777,10 +1785,17 @@ def simpler(out, hints, exc):
     parted = {"parted": reason(together(hints["places"]))} if shares(out) else {}
     count = Counter((family, field) for _, _, (family, field, _) in out.holes)
     stored = lambda fields: {"stored": reason([named(out.program, *f) for f in fields])}
-    fields = sorted(count, key=lambda f: (count[f], f))
+    # A two-word constant can only move as a unit. Charge all uses together
+    # and report both physical fields, including on the first retry.
+    owner = {(t+end, t+end): (t, t) for t in out.program.limbs for end in (".lo", ".hi")}
+    groups = {}
+    for f in sorted(count):
+        groups.setdefault(owner.get(f, f), []).append(f)
+    ordered = sorted(groups.values(), key=lambda group: (sum(count[f] for f in group), group))
+    fields = [f for group in ordered for f in group]
     ways = [((), parted)] if parted else []
-    if 1 < len(fields) <= FEW:
-        ways += [((f,), stored([f])) for f in fields]
+    if 1 < len(ordered) <= FEW:
+        ways += [(tuple(group), stored(group)) for group in ordered]
     if fields:
         ways.append((tuple(fields), stored(fields)))
     return ways + ([(tuple(fields), parted | stored(fields))] if parted and fields else [])

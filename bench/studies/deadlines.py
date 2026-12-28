@@ -26,7 +26,7 @@ def ramps(t, code):
 def main():
     run.toolchain.activate()
     source = "examples/core/ThreePool.hence"
-    options = "tree:.,packing=true,clock=64"
+    options = "tree:.,packing=true"
     separate, _ = gas.image(options + ",deadlines=false", source)
     packed, _ = gas.image(options, source)
     assert separate != packed

@@ -139,7 +139,7 @@ Constructor = "constructor" Parameters [ "payable" ] Block .
 
 `payable` stands behind the parameters, as in `constructor(owner: address) payable { … }`. Without it a creation with ether fails.
 
-**A field that only the constructor sets needs no slot of the storage.** The compiler writes its value into the code, so a call reads it without an access to the storage. You do not mark such a field, and there is no keyword for it. A table can stand in the code too if it has at most eight entries, such as one for each member of a small `enum`.
+**A field that only the constructor sets can live in the code.** The compiler can write its value into the runtime during deployment, so a call reads it without an access to the storage. You do not mark such a field, and there is no keyword for it. A table can stand in the code too if it has at most eight entries, such as one for each member of a small `enum`.
 
 Such a field keeps its slot in four cases: in a contract with [upgrades](upgrades.md), because the next version may change it, in one that is built with [`--library`](../cli.md#build-a-package), in one that would be too long for the chain with such fields in the code, and where a proof stays open otherwise. In the last two cases the report of `build` says so.
 
@@ -255,6 +255,10 @@ Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/
 The source never names a slot. **The compiler can put several small fields into one slot,** if they have the same keys and take at most 256 bits together. It does so where it expects cheaper calls. If a proof stays open that way, or the code would be too long for the chain, it gives each field a slot of its own, and the report says so. The option [`--apart`](../cli.md#build-a-package) does that at once. The same holds for a contract that can be [upgraded](upgrades.md) and for its next version: an upgrade cannot take over shared slots yet. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
 
 The limits of the fields decide how many bits they take. Two fields up to and including 2^128 miss a common slot by one value each, see [Specifications that cost little gas](../little-gas.md#limit-the-numbers).
+
+A frequently read timestamp can also share a word even when it accepts every `uint256`. In [Times](../../bench/studies/Times.hence), `until` shares a word with the rate. A value below 2^65 − 1 fits directly. The reserved value 2^65 − 1 means that a second word holds the full timestamp, including when the timestamp itself equals that value. Replacing it with a short time clears the second word. There is no extra input condition.
+
+A constructor can compute a [deadline](expressions.md) that needs more than 256 bits. For a supported scalar the compiler can store both words in the code. It checks that the constructor supplies both parts on every successful path. This optimization does not extend to arbitrary precision mutable state.
 
 A program that reads the storage directly finds the places in `hints.json` of the package: `places` names the entry of each field, and `layout` the slots of the entries. Where fields share a slot, `shift` is the lowest bit of a field. Its value reaches up to the next field in this slot, and the bits above the last field are zero. The certificate says that the fields have these places, and that no call changes any other storage of the contract. The report lists the fields without a place under `computed`.
 

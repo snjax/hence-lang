@@ -286,7 +286,7 @@ private def Common.ask (c : Common) : BaseIO (Option (IO.Promise Bool) × Bool) 
   | some p => return (none,p.result?.get.getD false)
 
 /-- The tables whose entries stand in the code. -/
-def Session.graves (s : Session) : List Spec.Table := s.P.spec.tables.filter s.P.graven
+def Session.graves (s : Session) : List Spec.Table := s.P.spec.tables.filter s.P.oneInCode
 
 /-- The code as the prover follows it, with its lock and its libraries. -/
 def Session.code (s : Session) : Exec.Code := s.P.code s.helps
@@ -442,7 +442,7 @@ def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Ex
   let cuts := priced P.spec (P.code helps) loops needs P.known
   let k : Known := {
     package := E, spec := P.spec, leaf := .anonymous, low := .anonymous, method := .anonymous, flow := .anonymous
-    kind := .reverted, inputs := [], homes := P.homes, graves := P.spec.tables.filter P.graven}
+    kind := .reverted, inputs := [], homes := P.homes, graves := P.spec.tables.filter P.oneInCode}
   for (n,type,value) in ← onceForAll k name do theorem_ n type value
   return {root := name, ref, package := E, spec, P, cuts, debts := ← IO.mkRef #[], needs, helps, aided}
 

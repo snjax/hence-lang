@@ -75,9 +75,6 @@ def candidates(program):
     later, out = written(program, bodies), {}
     for f in program.families.values():
         for name, _ in f.fields if not f.transient else ():
-            # Holes in runtime code must contain a whole logical field.
-            if name.rpartition(".")[0] in program.limbs:
-                continue
             sizes = program.sizes.get(name) if f.keys else ()
             if sizes is not None and prod(sizes) <= MOST and (f.name, name) not in later:
                 out[f.name, name] = sizes
@@ -166,7 +163,14 @@ def stores(nodes):
 def choose(program, constructor, names, stored=()):
     """The fields that stand in the code, none of `stored`. `constructor` is its body with all functions expanded."""
     fields = {f: sizes for f, sizes in candidates(program).items() if f not in stored}
+    # Both digits of a wide constructor constant must have the same home.
+    # A retry may move only one physical field back into storage.
     while fields:
+        for t in program.limbs:
+            pair = [(f, f) for f in (t+".lo", t+".hi")]
+            if not all(f in fields for f in pair):
+                for f in pair:
+                    fields.pop(f, None)
         try:
             settle(constructor, fields, names)
             return fields

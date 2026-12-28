@@ -227,7 +227,7 @@ SUITES = {
     "spec-claims": [ENGINE, (*PY, "tests/core/spec/test_claims.py")],
     # Which reasons to revert a report of the whole 3pool lists. This needs only the source, so it says that a proof got lost
     # also while the contract does not verify.
-    "core-reasons": [ENGINE, (*PY, "untrusted/core_reasons.py", "examples/core/ThreePool.hence", "--clock", "64")],
+    "core-reasons": [ENGINE, (*PY, "untrusted/core_reasons.py", "examples/core/ThreePool.hence")],
     "spec-upgrades": [ENGINE, (*PY, "tests/core/spec/test_upgrades.py")],
     # The compiler of the Core engine is not trusted. These runs find its mistakes before the checker does.
     "core-backend": [

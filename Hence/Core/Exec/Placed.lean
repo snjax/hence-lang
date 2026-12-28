@@ -134,9 +134,16 @@ theorem Spec.keyLists_mem {ts : List Spec.Ty} {ks : List Nat} (len : ks.length =
       exact List.mem_flatMap.mpr ⟨k,List.mem_range.mpr small.1,List.mem_map.mpr ⟨ks,ih (Nat.succ.inj len) small.2,rfl⟩⟩
 
 /-- The code holds every entry of the table. A table with more keys than there are holes is not looked at. -/
-def Package.graven (P : Package) (t : Spec.Table) : Bool :=
+def Package.oneInCode (P : Package) (t : Spec.Table) : Bool :=
   t.value.pieces == [.whole] && decide ((t.keys.map (·.bound.getD EVM.modulus)).prod ≤ P.holes.length) &&
     (Spec.keyLists t.keys).all fun ks => P.holes.any fun h => h.field == t.name && h.keys == ks && h.part == .whole
+
+/-- A scalar can also be fixed by its two base-2^256 digits. Neither digit
+alone determines the field or bounds it by a single word. -/
+def Package.graven (P : Package) (t : Spec.Table) : Bool :=
+  P.oneInCode t || (t.keys.isEmpty && t.value.pieces == [.whole] &&
+    [Piece.limbLow, Piece.limbHigh].all fun part =>
+      P.holes.any fun h => h.field == t.name && h.keys == [] && h.part == part)
 
 /-- No method writes a field that stands in the code. -/
 def Package.engraved (P : Package) : Bool := P.holes.all fun h => P.spec.fixed h.field

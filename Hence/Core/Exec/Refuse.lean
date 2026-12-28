@@ -578,11 +578,11 @@ theorem Spec.Inside.keys : ∀ {ks : List Nat} {ts : List Spec.Ty}, Inside ks (t
 
 /-- An entry that stands in the code fits a word. -/
 theorem Package.Stored.grave {P : Package} {s : Spec.State} (h : P.Stored s) (t : Spec.Table) (bs : List (Option Nat)) (ks : List Nat)
-    (ok : (P.graven t && P.holes.all fun h => decide (h.bytes ≤ 32)) = true) (is : t.keys.map (·.bound) = bs) :
+    (ok : (P.oneInCode t && P.holes.all fun h => decide (h.bytes ≤ 32)) = true) (is : t.keys.map (·.bound) = bs) :
     Spec.Inside ks bs → s t.name ks < modulus := by
   intro inside
   subst is
-  simp only [Package.graven,Bool.and_eq_true,List.all_eq_true (l := P.holes),decide_eq_true_eq] at ok
+  simp only [Package.oneInCode,Bool.and_eq_true,List.all_eq_true (l := P.holes),decide_eq_true_eq] at ok
   have ⟨len,small⟩ := inside.keys
   obtain ⟨g,m,e⟩ := List.any_eq_true.mp (List.all_eq_true.mp ok.1.2 ks (Spec.keyLists_mem len small))
   simp only [Bool.and_eq_true,beq_iff_eq] at e

@@ -132,18 +132,23 @@ class Measurement(unittest.TestCase):
             built.append((source.name, options))
             return dict(name=source.name)
 
-        key = "examples/fixed/Token.hence --clock 64"
+        key = "examples/fixed/Token.hence"
         store = mock.Mock(folder=Path("/store"), rows={key: dict(folder="token", report=dict(name="stored"))})
         with mock.patch.object(core_suite, "accept", accept):
             made = core_packages.make(["token", "pool"], self.root, [store])
-        self.assertEqual([name for name, _ in built], ["Token.hence", "CurveLP.hence", "ThreePool.hence"])
+        self.assertEqual([name for name, _ in built], ["CurveLP.hence", "ThreePool.hence"])
         folder, others, report, digest = made["pool"]
         self.assertIsNone(digest)
         self.assertEqual(report, dict(name="ThreePool.hence"))
         self.assertEqual({name: str(path) for name, _, path in others}["Token"], "/store/token")
-        # The token of the first row has no limit for the block time, so it is another entry of the list.
-        self.assertNotIn("--clock", built[0][1])
-        self.assertEqual(built[-1][1][2:4], ("--clock", 64))
+        self.assertEqual(made["token"][0], Path("/store/token"))
+        self.assertTrue(all("--clock" not in options for _, options in built))
+        # A package verified for a shorter clock cannot fill either use of Token.
+        store.rows = {key + " --clock 64": store.rows[key]}
+        built.clear()
+        with mock.patch.object(core_suite, "accept", accept):
+            core_packages.make(["token", "pool"], self.root, [store])
+        self.assertEqual([name for name, _ in built], ["Token.hence", "CurveLP.hence", "ThreePool.hence"])
         # The gas is that of the layout which the milestone proves.
         for name, options in built:
             source = next(x for x in core_packages.CASES if x.endswith(f"/{name}"))

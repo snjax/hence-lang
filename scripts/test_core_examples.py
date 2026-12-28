@@ -44,6 +44,7 @@ from backend.core.evm import keccak
 from core_corpus import CORPUS
 from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded, standing
 from core_mutants import encoded
+from test_core_stock import pieces
 
 # Files without a contract that can be called, sources that the reader or the compiler refuses, and Safes, whose created
 # contract stands in the same file: this test compiles the created ones from their own files. And FeeOnQuotient, whose supply
@@ -378,11 +379,13 @@ def placed(spec, hints):
     """A specification with the places of its fields, which only the hints know."""
     there = {f["name"] for where in ("families", "transient") for d in hints[where] for f in d["fields"]}
     there |= {name for name, p in hints["places"].items() if "code" in p}
+    split, limbs = pieces(hints["places"])
+    there |= split | limbs
     # A field without a place shows only in what the methods return. An invariant has to say what it is.
     gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"} - there
     if unknown := gone - {name for name, *_ in computed.candidates(spec, {})}:
         raise SystemExit(f"{spec['name']} has no slot for {', '.join(sorted(unknown))}, and no invariant determines it")
-    return spec | {"families": hints["families"], "gone": gone, "hints": hints}
+    return spec | {"families": hints["families"], "gone": gone, "hints": hints, "split": split, "limbs": limbs}
 
 
 def specified(path):

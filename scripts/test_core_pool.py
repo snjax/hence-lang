@@ -43,10 +43,12 @@ class Worlds:
         nonce = int(self.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
         self.ref.next = interp.create_address(sender, nonce)-1
         self.ref.time = self.node.now+1
+        fields = single.field_plan(spec, out)
+        spec = dict(spec, split=fields[1], limbs=fields[2])
         b = self.ref.deploy(spec, sender, *args, value=value)
         a, r = self.pair.deploy(sender, out, interp.words(single.encoded(spec["constructor"]["inputs"], args)), value)
         assert a == b, "deployment differs"
-        self.specs[a], self.fields[a] = spec, single.field_plan(spec, out)
+        self.specs[a], self.fields[a] = spec, fields
         self.compare()
         return a
 

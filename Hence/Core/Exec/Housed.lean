@@ -239,11 +239,25 @@ theorem Spec.keysFit_small : ∀ {ts : List Spec.Ty} {ks : List Nat}, ts.all (·
 theorem Package.graven_same {P : Package} {t : Spec.Table} (graven : P.graven t = true) {s u : Spec.State}
     {code : EVM.Bytes} (fs : P.Fixed code s) (fu : P.Fixed code u) {ks : List Nat} (len : ks.length = t.keys.length)
     (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
-  simp only [Package.graven,Bool.and_eq_true] at graven
-  obtain ⟨h,mem,is⟩ := List.any_eq_true.mp (List.all_eq_true.mp graven.2 ks (Spec.keyLists_mem len small))
-  simp only [Bool.and_eq_true,beq_iff_eq] at is
-  have := (fs h mem).symm.trans (fu h mem)
-  rwa [is.1.1,is.1.2,is.2] at this
+  rcases (Bool.or_eq_true _ _).mp graven with single | pair
+  · simp only [Package.oneInCode,Bool.and_eq_true] at single
+    obtain ⟨h,mem,is⟩ := List.any_eq_true.mp (List.all_eq_true.mp single.2 ks (Spec.keyLists_mem len small))
+    simp only [Bool.and_eq_true,beq_iff_eq] at is
+    have := (fs h mem).symm.trans (fu h mem)
+    rwa [is.1.1,is.1.2,is.2] at this
+  · simp only [Bool.and_eq_true,List.isEmpty_iff] at pair
+    rw [pair.1.1] at len
+    rw [List.eq_nil_of_length_eq_zero len]
+    have digit (p : Piece) (hp : p ∈ [Piece.limbLow, Piece.limbHigh]) :
+        p.of (s t.name []) = p.of (u t.name []) := by
+      obtain ⟨h,mem,is⟩ := List.any_eq_true.mp (List.all_eq_true.mp pair.2 p hp)
+      simp only [Bool.and_eq_true,beq_iff_eq] at is
+      have := (fs h mem).symm.trans (fu h mem)
+      rwa [is.1.1,is.1.2,is.2] at this
+    have lo := digit .limbLow List.mem_cons_self
+    have hi := digit .limbHigh (by simp)
+    simp only [Piece.of] at lo hi
+    exact (Nat.mod_add_div _ _).symm.trans (by rw [lo,hi,Nat.mod_add_div])
 
 /-- Two valid states with the same storage and the same code have the same tables. So no table and no part of a string is missing in
 what `Stands` and `Valid` say. -/

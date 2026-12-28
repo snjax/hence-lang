@@ -189,9 +189,9 @@ Meaning: [`Ctx`](../../Hence/Core/Spec/Flow.lean) has the five values.
 Two things follow for your source:
 
 * **An invariant does not know the order of block times.** Take `invariant until <= from + 100` and a method that writes `from = now` and leaves `until` as it is. If the new `from` were less than the old one, the rule could break. So the method needs a `require from <= now`, even if `from` never gets another value than `now`.
-* **`now` has no upper limit.** A field for `now + 60 * 86400` needs the type `uint256`, so that the call reverts if the sum does not fit. Or give `hence build` and `hence verify` the option `--clock 64`: then the certificate assumes block times below 2^64 seconds, and the report says so. The code can rely on this too, so `verify` needs the option as well.
+* **A deadline can be later than the last EVM timestamp.** In the [Epoch example](../../bench/studies/Epoch.hence), the constructor sets `cutoff = now + 60 * 86400`. At the largest block time the sum needs 257 bits. The compiler keeps the carry, so `now < cutoff` still holds. If the specification instead sends that sum through a `uint256` event or result, the call must revert when it does not fit.
 
-Meaning: The specification allows every time. [`Package.Timed`](../../Hence/Core/Sound/Package.lean) is the assumption that `--clock` adds.
+The default certificate covers every EVM block time. The optional `--clock N` adds [`Package.Timed`](../../Hence/Core/Sound/Package.lean), an assumption that block times stay below 2^N. Use the same option for both `build` and `verify`. The report records the assumption under `clock`.
 
 ## Finite sets
 

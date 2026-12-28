@@ -128,9 +128,18 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 
 A key of at most 16 bits, such as the index of an enumeration, gets a direct bank among the scalars. Its base is a multiple of the bank size, because the key is combined with it by OR. The banks of a direct entry are listed one by one.
 
-The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12-byte tag the first key is an address sharing the tag's word. Every table has its own word unless packing is requested, so `shift` is zero and `bits` is 256 in certified builds.
+The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12-byte tag the first key is an address sharing the tag's word. The default layout may pack several fields into one slot. Each range starts at `shift` and spans `bits` bits. The verifier checks disjointness and coverage.
 
-A field that only the constructor writes has no slot. `backend/core/fixed.py` puts it into the code, and its place lists every group of bytes that holds it, as `[first byte in the runtime, number of bytes, keys…]`:
+Two representations split a scalar across physical fields. The `part` tag selects the mathematical projection in [`Piece`](../Hence/Core/Exec/Statement.lean).
+
+| Physical names | Tags | Representation of a value v |
+| --- | --- | --- |
+| `t.low`, `t.spill` | `compact`, `spill` | Let e = 2^65 − 1. Below e the pair is (v, 0). Otherwise it is (e, v). |
+| `t.lo`, `t.hi` | `limbLow`, `limbHigh` | (v mod 2^256, ⌊v / 2^256⌋). The high part may use fewer than 32 bytes. |
+
+The first layout uses storage. The common path needs only the word containing `t.low`. The second can use storage or two groups of constructor patches. [`Package.graven`](../Hence/Core/Exec/Placed.lean) requires both parts of a split scalar in the runtime. [`Package.graven_same`](../Hence/Core/Exec/Housed.lean) reconstructs a unique logical value from those parts. The single-word bound used to exclude impossible ABI errors applies only when the entire value fits one word. A verifier retry moves both digits together.
+
+A field that only the constructor writes may have no slot. In that case `backend/core/fixed.py` puts it into the code, and its place lists every group of bytes that holds it, as `[first byte in the runtime, number of bytes, keys…]`:
 
 ```json
 {"owner": {"code": [[54, 20]]}, "coins": {"code": [[812, 32, 0], [845, 32, 1], [240, 20, 1]]}}
