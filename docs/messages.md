@@ -4235,6 +4235,7 @@ These messages come from large or unusual sources, so they have no small one her
 | `the compiler itself fails` | This is a mistake in Hence and not in your source. [Report it](troubleshooting.md#report-a-problem) with the source |
 | `internal error, the specification is not well formed` | The same |
 | `the length of the creation code does not settle` | The same |
+| `cyclic SSA substitution at …` | The optimizer traced a temporary value back to itself and stopped. [Report the compiler error](troubleshooting.md#report-a-problem) with the source and build options |
 
 ## The report of a proof
 
