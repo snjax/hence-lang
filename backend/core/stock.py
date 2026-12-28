@@ -14,7 +14,7 @@ from . import computed, excess, ir, kept, share, texts
 from .evm import MAX, WORD
 from .ir import IRError, Node
 from .meet import needs_note
-from .nat import (INF, ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, negate, power, rebuild,
+from .nat import (ONE, ZERO, Path, Term, add, compare, div, ite, lit, mod, mul, negate, power, rebuild,
                   sub, subterms, term, value, word)
 
 
@@ -1010,13 +1010,7 @@ class Stock:
             p.floor(t, min(paths[0].lo(x), paths[1].lo(y)))
             at += k
             terms.append(t)
-        for t, v in paths[0].truths.items():
-            if paths[1].truths.get(t) == v:
-                p.truths.setdefault(t, v)
-        for t in paths[0].high.keys() & paths[1].high.keys():
-            p.high[t] = min(p.high.get(t, INF), max(paths[0].high[t], paths[1].high[t]))
-        for t in paths[0].low.keys() & paths[1].low.keys():
-            p.low[t] = max(p.low.get(t, 0), min(paths[0].low[t], paths[1].low[t]))
+        p.common_facts(*paths)
         for q in paths:
             for table, v in q.versions.items():
                 if v != p.versions.get(table):
@@ -1417,7 +1411,7 @@ class Stock:
         return ir.Method(m["signature"].partition("(")[0], tuple(params), tuple(abi_type(s) for s in m["outputs"]),
                          "payable" if m["payable"] else "view" if m["view"] else "nonpayable", p.out, m["line"])
 
-    def program(self):
+    def program(self, *, plan_limbs=False):
         spec = self.spec
         out = ir.Program(spec["name"])
         groups = {}
@@ -1449,6 +1443,10 @@ class Stock:
                 return self.method(m, kind)
 
         out.constructor = method(spec["constructor"], "constructor")
+        # Only the constructor can request a second limb. In that case lower()
+        # restarts with the wider layout before any method reads the old one.
+        if plan_limbs and self.double:
+            return None
         out.methods = [method(m, "method") for m in spec["methods"]]
         if spec["receive"]:
             out.receive, out.any = method(spec["receive"], "receive"), spec.get("any", False)
@@ -1501,10 +1499,10 @@ def lower(spec, gone=None, clock=None, slots=False, *, estimates=True):
     source, spec, gone = spec, texts.rewrite(spec), gone or {}
     make = partial(Stock, spec, gone=gone, clock=clock, estimates=estimates)
     s = make()
-    program = s.program()
+    program = s.program(plan_limbs=not slots)
     # Only the constructor writes these values. No recurrent update can grow
     # the required width on a later call. The certificate checks both limbs.
-    if s.double and not slots:
+    if program is None:
         make = partial(make, limbs=frozenset(s.double))
         s = make()
         program = s.program()

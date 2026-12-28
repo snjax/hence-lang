@@ -22,6 +22,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "untrusted"), str(ROOT / "scripts")]
 import core
+from backend.core import stock
 from core_suite import BEHAVIOR, DRIVER, FAST, accept, need, read_hex, reject
 
 SMALL = ROOT / "tests/core/small"
@@ -67,6 +68,18 @@ def altered(text, second):
 def check_digits(tmp):
     """A full-width clock can put a cutoff above 2^256. Check both digits and every copy."""
     source, folder = ROOT / "bench/studies/Epoch.hence", tmp / "Epoch"
+    # Only the constructor should be lowered with the provisional layout.
+    methods = []
+    original = stock.Stock.method
+
+    def record(self, m, kind):
+        if kind == "method":
+            methods.append((m["name"], self.limbs))
+        return original(self, m, kind)
+
+    with patch.object(stock.Stock, "method", record):
+        stock.lower(json.loads(core.specification(source)))
+    need(methods == [("active", {"cutoff"})], "a method saw a provisional layout")
     out = accept(DRIVER, "build", source, folder, *FAST)
     need(out["clock"] is None, "an unrequested clock assumption")
     digits = {(p["field"], p["length"]) for p in out["engraved"]["places"]}

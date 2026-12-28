@@ -143,6 +143,54 @@ class Conditional(unittest.TestCase):
         self.assertIn("piece2", outline(p, 1.08).functions)
 
 
+class RangeFacts(unittest.TestCase):
+    def test_bounds_follow_the_path(self):
+        x = nat.word(["amount"], 100)
+        total = nat.add(x, nat.ONE)
+        start = nat.Path(None)
+        self.assertEqual(start.bounds(total), (1, 101))
+        left, right = start.fork(), start.fork()
+        for branch, lower, upper in ((left, 5, 14), (right, 12, 70)):
+            self.assertEqual(branch.bounds(total), (1, 101))
+            branch.floor(x, lower)
+            self.assertEqual(branch.bounds(total), (lower+1, 101))
+            branch.cap(x, upper)
+            self.assertEqual(branch.bounds(total), (lower+1, upper+1))
+        self.assertEqual(start.bounds(total), (1, 101))
+        start.common_facts(left, right)
+        self.assertEqual(start.bounds(total), (6, 71))
+
+    def test_comparison_and_recursion(self):
+        a, b, c = [nat.word([s], 100) for s in "abc"]
+        q = nat.div(nat.mul(a, nat.lit(7)), b)
+        p = nat.Path(None)
+        p.floor(b, 1)
+        self.assertEqual(p.hi(q), 700)
+        p.assume(nat.compare("le", a, c))
+        p.assume(nat.compare("le", c, b))
+        self.assertEqual(p.hi(q), 7)
+        # The same question inside its own comparison must stop the cycle.
+        p.asking.add(q.id)
+        self.assertEqual(p.hi(q), 700)
+        p.asking.clear()
+        self.assertEqual(p.hi(q), 7)
+
+    def test_join_preserves_only_common_conditions(self):
+        a, b = [nat.word([s], 100) for s in "ab"]
+        c = nat.compare("eq", a, b)
+        v = nat.ite(c, nat.lit(3), nat.lit(9))
+        p = nat.Path(None)
+        self.assertEqual(p.bounds(v), (3, 9))
+        left, right = p.fork(), p.fork()
+        left.assume(c)
+        self.assertEqual(left.bounds(v), (3, 3))
+        p.common_facts(left, right)
+        self.assertEqual(p.bounds(v), (3, 9))
+        right.assume(c)
+        p.common_facts(left, right)
+        self.assertEqual(p.bounds(v), (3, 3))
+
+
 class ScaledLimits(unittest.TestCase):
     def test_thresholds(self):
         flag, amount = nat.word(["which"], 1), nat.word(["a"], evm.MAX)

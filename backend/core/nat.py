@@ -302,6 +302,9 @@ class Path:
         self.versions = dict(parent.versions) if parent else {} # tables written so far
         self.line = parent.line if parent else 0
         self.dead = parent.dead if parent else False
+        # Bounds depend on low, high, truths and below. Clear on any change.
+        # A fork copies the facts but always starts with an empty cache.
+        self.ranges = {}
         self.asking = set()     # terms whose bounds wait for an answer of `leq`
 
     # Bounds
@@ -322,7 +325,10 @@ class Path:
             self.asking.discard(t.id)
 
     def bounds(self, t, memo=None):
-        memo = {} if memo is None else memo
+        if memo is None:
+            # A recursive leq query may have to skip a comparison to break a
+            # cycle. Neither consult nor publish these conditional results.
+            memo = {} if self.asking else self.ranges
         if t.id in memo:
             return memo[t.id]
         b = lambda x: self.bounds(x, memo)
@@ -421,6 +427,7 @@ class Path:
             self.dead = True
             return
         self.high[t] = v
+        self.ranges.clear()
         if self.truths.get(compare("eq", t, lit(v))) is False:
             return self.cap(t, v-1)
         a = t.args
@@ -468,6 +475,7 @@ class Path:
             self.dead = True
             return
         self.low[t] = v
+        self.ranges.clear()
         if self.truths.get(compare("eq", t, lit(v))) is False:
             return self.floor(t, v+1)
         a = t.args
@@ -482,6 +490,17 @@ class Path:
             self.floor(a[0], v)
 
     # Facts
+    def common_facts(self, left, right):
+        """Keep facts established on both branches."""
+        for t, v in left.truths.items():
+            if right.truths.get(t) == v:
+                self.truths.setdefault(t, v)
+        for t in left.high.keys() & right.high.keys():
+            self.high[t] = min(self.high.get(t, INF), max(left.high[t], right.high[t]))
+        for t in left.low.keys() & right.low.keys():
+            self.low[t] = max(self.low.get(t, 0), min(left.low[t], right.low[t]))
+        self.ranges.clear()
+
     def assume(self, c, truth=True):
         c = self.simplify(c)
         if value(c) is not None:
@@ -504,10 +523,12 @@ class Path:
             if op == "word":
                 self.floor(c, 1) if truth else self.cap(c, 0)
             self.truths[c] = truth
+            self.ranges.clear()
             if op == "ite" and boolean(c):
                 self.truths[opposite(c)] = not truth
             return
         self.truths[c] = truth
+        self.ranges.clear()
         x, y = a
         if op == "eq":
             if truth:
@@ -525,10 +546,12 @@ class Path:
             if not truth:
                 x, y, op = y, x, "le" if op == "lt" else "lt"
             self.below.setdefault(y, []).append(x)
+            self.ranges.clear()
             if y.op == "sub" and self.leq(y.args[1], y.args[0]):
                 # The difference is exact, so the subtrahend can change sides.
                 for s in (add(x, y.args[1]), add(y.args[1], x)):
                     self.below.setdefault(y.args[0], []).append(s)
+                self.ranges.clear()
             strict = int(op == "lt")
             if self.hi(y) < strict:
                 self.dead = True
@@ -563,7 +586,9 @@ class Path:
                 found.append(q.bounds(u))
         if found:
             self.low[t] = max(self.lo(t), min(lo for lo, _ in found))
+            self.ranges.clear()
             self.high[t] = min(self.hi(t), max(hi for _, hi in found))
+            self.ranges.clear()
 
     def chosen(self, c):
         """The condition of a choice between two known numbers in a comparison that holds for one of them and fails for the
