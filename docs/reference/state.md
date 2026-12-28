@@ -254,7 +254,7 @@ Meaning: none, the reader joins the declarations. See [`inherited`](../../Hence/
 
 The source never names a slot. **The compiler can put several small fields into one slot,** if they have the same keys and take at most 256 bits together. It does so where it expects cheaper calls. If a proof stays open that way, or the code would be too long for the chain, it gives each field a slot of its own, and the report says so. The option [`--apart`](../cli.md#build-a-package) does that at once. The same holds for a contract that can be [upgraded](upgrades.md) and for its next version: an upgrade cannot take over shared slots yet. If an invariant determines a field from others, as in `free + used == 10000`, the compiler may store no value for it and compute it wherever it is read. Neither changes what the contract does.
 
-The limits of the fields decide how many bits they take. Two fields up to and including 2^128 miss a common slot by one value each, see [Specifications that cost little gas](../little-gas.md#limit-the-numbers).
+The limits of the fields decide how many bits they take. Two fields up to and including 2^128 miss a common slot by one value each, see [Specifications that cost little gas](../little-gas.md#use-the-limits-of-the-protocol).
 
 A frequently read timestamp can also share a word even when it accepts every `uint256`. In [Times](../../bench/studies/Times.hence), `until` shares a word with the rate. A value below 2^65 − 1 fits directly. The reserved value 2^65 − 1 means that a second word holds the full timestamp, including when the timestamp itself equals that value. Replacing it with a short time clears the second word. There is no extra input condition.
 

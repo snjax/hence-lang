@@ -4,9 +4,9 @@ A specification says what a contract does, and the compiler chooses the code. So
 
 The numbers below an example are from its report by `hence build`: proved bounds for one call, without the price of the transaction itself. Those about Lender, 3pool and the Uniswap market were measured on a test chain. The bound of the constructor contains the price of the code, 200 gas for each byte. Build two versions and compare their reports, and you know the price of a line.
 
-## Limit the numbers
+## Use the limits of the protocol
 
-A product of two amounts without a limit can need more than one word, and the code then has to calculate with several. A limit that no real amount reaches spares that:
+Two valid ABI amounts can have a product wider than a word. Hence can use several words to compute it. Some protocols already have a cap on deposits or on the number of shares. Stating such a cap can make the calculation cheaper. This vault accepts deposits within two limits.
 
 ```hence verified
 contract Vault {
@@ -32,7 +32,7 @@ constructor  at most 23,055 gas
 deposit(uint256)  at most 44,464 gas
 ```
 
-Removing the invariant and both `require` checks lets the vault accept larger amounts. The constructor gas bound rises more than sevenfold.
+Removing the invariant and both `require` checks lets the vault accept larger amounts. The constructor gas bound rises by a factor of 6.8.
 
 <!-- hence verified
 contract Vault {
@@ -49,18 +49,18 @@ contract Vault {
 }
 -->
 ```text build
-constructor  at most 164,388 gas
+constructor  at most 157,782 gas
 …
-deposit(uint256)  at most 73,020 gas
+deposit(uint256)  at most 72,969 gas
 ```
 
-**A limit is a part of the contract.** A call beyond it reverts, also one that pays back a debt. So choose a number far above every real amount, such as 2^112 for a token with 18 decimals. Write it as an invariant, so that every method can use it, and as a `require` above the formula.
+**A limit changes what callers can do.** It can even prevent repayment of a debt. Use a cap only if the protocol requires one. A `require` determines when the method refuses a deposit. The invariant makes the resulting bound available to every method.
 
-**Limits also let fields share a slot.** The compiler can put [several small fields into one slot](reference/state.md#where-the-values-are-stored). What limits a field is its type, such as `uint128`, or an invariant. Without a limit a `UInt` and a `uint256` take a slot each.
+**Limits can let fields share a slot.** The compiler uses the field type and the invariants to decide [which fields fit together](reference/state.md#where-the-values-are-stored). Some values, such as a [timestamp](gas.md#3pool-regression-check), can share a word on the common path and use a second word for large values.
 
-**So write `< 2^128`, not `<= 2^128`.** The number 2^128 itself takes 129 bits. Two fields with this limit need two slots, and a call that uses both pays for both. The type `uint128` has the smaller limit by itself. The report of a build names a limit that keeps fields apart only by its last value. It is a hint, and the build changes nothing: a contract that refuses one more value is another contract, and the choice is yours. If you change the limit, change the `require` that keeps it, too.
+**The endpoint matters.** A value strictly below 2^128 fits in 128 bits. A value equal to 2^128 needs 129 bits. A build report can point out that a single endpoint keeps two fields in separate slots. The compiler preserves the endpoint in the specification.
 
-**An exact answer for every amount up to 2^256 is a promise, and it has a price.** Our [Uniswap market](../examples/core/uniswap/Exchange.hence) makes it. The contract of 2018 does not: it refuses a trade if one of its products reaches 2^256. You can decide the same with one `require`:
+**A quote can use the entire input range.** The [Uniswap market](../examples/core/uniswap/Exchange.hence) keeps that promise even when a product needs more than one word. To see the cost, compare two quoting rules. The first explicitly rejects large intermediate results.
 
 ```hence verified
 contract Quote {
@@ -80,7 +80,7 @@ constructor  at most 32,467 gas
 receives(uint256,uint256,uint256)  at most 415 gas
 ```
 
-Without the second `require` it has an answer for every amount:
+Without the second `require` the same formula gives an answer for all positive triples of ABI words.
 
 <!-- hence verified
 contract Quote {
@@ -93,12 +93,12 @@ contract Quote {
 }
 -->
 ```text build
-constructor  at most 156,782 gas
+constructor  at most 148,976 gas
 …
-receives(uint256,uint256,uint256)  at most 6,134 gas
+receives(uint256,uint256,uint256)  at most 5,893 gas
 ```
 
-**The cheaper contract refuses calls that the other one answers,** and the report names both conditions as reasons to revert. As long as the reserves and the amount are below 2^112, no call is refused. In the whole market such limits saved 257,354 gas for the deployment and 23,383 in the 27 calls of our test. The market in our examples keeps the promise.
+For example, take `x = y = sold = 2^128`. The first rule rejects the trade because the numerator exceeds one word. The second returns `floor(997 * 2^128 / 1997)`, which fits in one word. Adding a restriction on the numerator would change the quote's specification.
 
 ## Store what happened, not what follows
 
@@ -155,7 +155,7 @@ contract Shares {
 }
 -->
 ```text build
-fill(uint256)  at most 46,811 gas
+fill(uint256)  at most 46,771 gas
 …
 enter(uint256)  at most 46,452 gas
 …
@@ -222,7 +222,7 @@ contract Door {
 constructor  at most 50,964 gas
 ```
 
-In a small contract with four reasons, each text of 16 characters added about 6,400 gas to the constructor, each one of 32 about 9,200, each one of 64 about 16,400, and each named error about 2,900. So keep a text short, if you want one.
+In a small contract with four reasons, each text of 16 characters added about 6,300 gas to the constructor, each one of 32 about 9,100, each one of 64 about 16,200, and each named error about 2,900. So keep a text short, if you want one.
 
 A call that succeeds costs almost the same with both. An error can also carry a value, as `Full` does here. A text is easier to read in a wallet that doesn't know your contract.
 
@@ -250,7 +250,7 @@ A transfer with an unlimited allowance costs 2,125 gas less this way than with t
 
 This holds for an `if`. The order of the `require` lines [decides which error a caller gets](reference/reverts.md#the-first-reason-counts), so it is a part of your contract.
 
-**Keep simple facts, even if they look needless.** `require x > 0` costs a few gas, and it can spare the compiler more than that. Without such a line for the reserves the calls of 3pool became dearer.
+**Use facts the protocol already requires.** For example, if a pool accepts a trade only with positive reserves, stating that condition can simplify later calculations. If zero reserves are valid, the generated code must handle them.
 
 ## Choose the clearest text
 
@@ -264,7 +264,7 @@ These choices cost nothing or next to nothing, so make them for the reader:
 
 | You may know this from Solidity | In Hence |
 | --- | --- |
-| Order the fields so that small ones share a slot | The order has no meaning. The compiler decides [which fields share a slot](reference/state.md#where-the-values-are-stored), as far as their types and [limits](#limit-the-numbers) leave room for it |
+| Order the fields so that small ones share a slot | The order has no meaning. The compiler decides [which fields share a slot](reference/state.md#where-the-values-are-stored), as far as their types and [limits](#use-the-limits-of-the-protocol) leave room for it |
 | `constant` | A [`const`](reference/expressions.md#constants) stands in the code |
 | `immutable` | A field that [only the constructor sets](reference/state.md#constructor) stands in the code, without a keyword |
 | `unchecked` | A check is left out where a proof shows that it can never fail |
