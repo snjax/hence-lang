@@ -45,11 +45,12 @@ def arrange(pattern, goal, keep, loads, weight):
         return total
 
     start = tuple(pattern)
-    queue, best, tick = [(bound(start), 0, 0, start, ())], {start: 0}, 0
+    estimate = bound(start)
+    queue, best, tick = [(estimate, 0, 0, start, (), estimate)], {start: 0}, 0
     for _ in range(4000 if n <= 8 else 1000):
         if not queue:
             return None
-        _, _, cost, s, path = heappop(queue)
+        _, _, cost, s, path, estimate = heappop(queue)
         if best[s] < cost:
             continue
         if s[:n] == goal and all(s.count(i) >= w for i, w in enumerate(want)):
@@ -61,7 +62,10 @@ def arrange(pattern, goal, keep, loads, weight):
             if c < best.get(t, 1 << 60):
                 best[t] = c
                 tick += 1
-                heappush(queue, (c+bound(t), tick, c, t, path+(move,)))
+                # SWAP preserves operand counts. POP only removes DEAD.
+                # Only DUP and a reload can change the lower bound.
+                lower = bound(t) if len(t) > len(s) else estimate
+                heappush(queue, (c+lower, tick, c, t, path+(move,), lower))
         # Long operand lists are built strictly from the last operand up.
         inplace = None
         if n > 3:
@@ -165,6 +169,7 @@ class Scheduler:
     def __init__(self, graph, weight=1.0, width=48, sparse=False, failures=False):
         self.sparse, self.failures = sparse, failures
         self.g, self.weight, self.width = graph, weight, width
+        self.operands = {}
         self.live = graph.liveness()
         self.leaves = {n: leaf(k, weight) for n, k in graph.leaves.items()}
 
@@ -190,12 +195,19 @@ class Scheduler:
 
     def prepare(self, stack, args, keep, dead):
         """Arrange operands. Returns (cost, code, stack below the operands)."""
-        labels = list(dict.fromkeys(args))
-        index = {a: i for i, a in enumerate(labels)}
+        if not args:
+            return 0, b"", stack
+        # The same instruction is scheduled against many candidate stacks.
+        # Cache only the part independent of the stack and the live set.
+        if args not in self.operands:
+            labels = tuple(dict.fromkeys(args))
+            index = {a: i for i, a in enumerate(labels)}
+            goal = tuple(index[a] for a in args)
+            self.operands[args] = labels, index, goal, tuple(self.price(a) for a in labels)
+        labels, index, goal, prices = self.operands[args]
         cut = stack[:DEEP+2]
         pattern = tuple(index[x] if x in index else DEAD if x is None or x in dead else OTHER for x in cut)
-        got = arrange(pattern, tuple(index[a] for a in args), tuple(a in keep for a in labels),
-                      tuple(self.price(a) for a in labels), self.weight)
+        got = arrange(pattern, goal, tuple(a in keep for a in labels), prices, self.weight)
         if got is None:
             return None
         cost, path = got
@@ -298,7 +310,7 @@ class Scheduler:
                 users[a] = users.get(a, 0) | 1 << k
         if flag is not None and isinstance(flag, str):
             users.setdefault(flag, 0)
-        defined = {i.out: k for k, i in enumerate(insts) if i.out}
+        forms = [variants(i) for i in insts]
         # Work toward the next few effects only.
         closure = []
         for k in range(n):
@@ -311,6 +323,7 @@ class Scheduler:
         anchors = [k for k, i in enumerate(insts) if i.op in IMPURE or i.op in
                    ("guard", "return", "revert", "stop", "deploy", "mstore", "mcopy")]
 
+        @lru_cache(maxsize=256)
         def window(done):
             left = [k for k in anchors if not done >> k & 1][:4]
             mask = 0
@@ -326,6 +339,7 @@ class Scheduler:
             nxt = {}
             for (done, stack), (cost, path) in states.items():
                 mask = window(done) & ~done
+                expired = {x for x in stack if x is not None and not is_live(x, done)}
                 while mask:
                     low = mask & -mask
                     mask ^= low
@@ -335,15 +349,15 @@ class Scheduler:
                     i = insts[k]
                     now = done | low
                     keep = {a for a in i.args if isinstance(a, str) and is_live(a, now)}
-                    dead = {x for x in stack if x is not None and not is_live(x, done)}
+                    dead = expired
                     if i.op == "guard" and i.attrs["to"] != FAIL:
                         # Everything the failure needs is still on the stack or a leaf.
-                        dead -= self.live[i.attrs["to"]]
+                        dead = expired - self.live[i.attrs["to"]]
                         # So is its own condition, if the failure reports it.
                         keep |= {a for a in i.args if isinstance(a, str) and a not in self.leaves
                                  and a in self.live[i.attrs["to"]]}
-                    for op, args in variants(i):
-                        soft = {a for a in keep if a in self.leaves}
+                    soft = keep.intersection(self.leaves)
+                    for op, args in forms[k]:
                         for kept in ((keep, keep-soft) if soft else (keep,)):
                             got = self.prepare(stack, args, kept, dead)
                             if got is None:
@@ -409,7 +423,7 @@ class Scheduler:
         return 0, [b"".join(code)+short(off), ("op", "revert", last, entry)], entry
 
     def burden(self, stack):
-        return sum(0.5 if x is None else 0 for x in stack) + 4*max(0, len(stack)-12)
+        return 0.5*stack.count(None) + 4*max(0, len(stack)-12)
 
     def finish(self, term, flag, stack, after, target):
         if term[0] == "exit":

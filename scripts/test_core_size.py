@@ -1,5 +1,6 @@
 """Regression cases for the size passes. Run with python3 -B scripts/test_core_size.py."""
 from pathlib import Path
+from types import SimpleNamespace
 import sys
 import unittest
 from unittest.mock import patch
@@ -46,6 +47,19 @@ method set(uint256 x) {
 
 
 class StackArguments(unittest.TestCase):
+    def test_same_operands_different_lifetimes(self):
+        engine = stack.Scheduler(SimpleNamespace(leaves={}, liveness=lambda: {}))
+        words = ("x", "y")
+
+        def prepare(keep=(), dead=()):
+            return engine.prepare(words, ("y",), set(keep), set(dead))[1:]
+
+        self.assertEqual(prepare(dead=["x"]), (b"\x50", ()))         # POP
+        self.assertEqual(prepare(keep=["y"]), (b"\x81", words))     # DUP2
+        self.assertEqual(prepare(), (b"\x90", ("x",)))             # SWAP1
+        self.assertEqual(engine.prepare(words, ("y", "x", "y"), set(), set())[1:], (b"\x81", ()))
+        self.assertEqual(engine.prepare(words, (), set(), set())[1:], (b"", words))
+
     def test_long_call(self):
         # A shared routine with repeated arguments and two cheap constants.
         frame = (0, 5, 9, 7, 8, 1, 3, 6)
