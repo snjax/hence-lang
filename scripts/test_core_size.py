@@ -525,6 +525,18 @@ class Identity(unittest.TestCase):
                 self.assertIsNot(emit.call_args_list[0].args[0], p)
                 self.assertIs(emit.call_args_list[1].args[0], p)
 
+    def test_zero_check_keeps_definedness_of_uint_operand(self):
+        for op, args in (("not", ("b",)), ("sub", (42, "b")),
+                         ("div", (42, "b")), ("mod", (42, "b"))):
+            with self.subTest(op=op):
+                m = self.move()
+                guard = [ir.Node(op, ("room",), args),
+                         ir.Node("lt", ("short",), ("room", "amount")),
+                         ir.Node("if", args=("short",), blocks=([ir.Node("revert")], [ir.Node("yield")])),
+                         ir.Node("yield")]
+                m.body.insert(2, ir.Node("if", args=("a",), blocks=(guard, [ir.Node("yield")])))
+                self.assertIs(identity(m), m)
+
     def test_unsigned_disjunction(self):
         defs = {"enough": ("ge", ("a", "n")), "unlimited": ("eq", ("a", evm.MAX))}
         for args in (("enough", "unlimited"), ("unlimited", "enough")):

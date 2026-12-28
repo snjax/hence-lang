@@ -45,7 +45,14 @@ def identity(method):
             continue
         s = opt.Simplify(opt.Names())
         s.sub[name] = 0
-        if not opt.clean(s.block(region, {}, {})):
+        reduced = s.block(region, {}, {})
+        # Check before dead code elimination. A comparison against zero can
+        # fold even when its other operand must be defined in the UInt spec.
+        # In particular MAX - balance lowers to NOT balance. Keep the read
+        # supplying its range proof. A debit by zero has already folded away.
+        if any(n.op in {"sub", "not", "div", "mod"} for n in walk(reduced)):
+            continue
+        if not opt.clean(reduced):
             # A terminal log and return need no join or stack shuffle. The linker
             # can share their common instructions after scheduling both paths.
             tail = body[end:]
