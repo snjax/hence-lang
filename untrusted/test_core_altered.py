@@ -6,6 +6,7 @@ command says so. If one of its processes dies, the run ends with the names of wh
 """
 import os
 from pathlib import Path
+from random import Random
 import signal
 import sys
 import unittest
@@ -53,6 +54,19 @@ class Controls(unittest.TestCase):
             found, unseen, endless = altered.changes(6)
         self.assertEqual((found, unseen), ([], 0))
         self.assertGreater(endless, 0)
+
+    def test_modular_arithmetic(self):
+        # Use (2^256 - 1, 2, 7). Truncating before the remainder changes both answers.
+        top = 2**256 - 1
+        for op, value, other in [(8, top + 2, 9), (9, top * 2, 8)]:
+            for modulus in (7, 0):
+                args = bytes([0x60, modulus, 0x60, 2, 0x7f]) + top.to_bytes(32, "big")
+                code = args + bytes([op]) + bytes.fromhex("5f5260205ff3")
+                status, data, *_ = core_mutants.execute(code, {}, b"", 1, 0)
+                self.assertEqual(status, "returned")
+                self.assertEqual(data, (value % modulus if modulus else 0).to_bytes(32, "big"))
+                changes = core_mutants.changes(code, {len(args)}, Random(1))
+                self.assertEqual([patch for *_, patch in changes], [bytes([other])])
 
     def test_long_hash(self):
         """The limit of the interpreter counts work. A hash of 64 KB in each round of a loop would take hours otherwise, and a

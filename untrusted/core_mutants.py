@@ -101,7 +101,7 @@ REACHED = None
 ENDS = {"success": "returned", "revert": "reverted"}
 # Instructions that take and give the same number of words. Any of them can stand for any other.
 GROUPS = [("add", "sub", "mul", "div", "mod", "lt", "gt", "slt", "sgt", "eq", "and", "or", "xor", "shl", "shr", "byte", "keccak"),
-          ("iszero", "not", "sload", "tload", "mload", "calldataload"), ("mulmod",), ("mstore", "sstore", "tstore", "return", "revert"),
+          ("iszero", "not", "sload", "tload", "mload", "calldataload"), ("addmod", "mulmod"), ("mstore", "sstore", "tstore", "return", "revert"),
           ("caller", "callvalue", "calldatasize", "timestamp", "self", "gas")]
 
 
@@ -297,6 +297,8 @@ def frame(code, storage, transient, events, data, caller, value, time=1, play=Pl
                     stack.append(int(a[0] == 0))
                 elif name == "not":
                     stack.append(WORD - 1 - a[0])
+                elif name == "addmod":
+                    stack.append((a[0] + a[1]) % a[2] if a[2] else 0)
                 elif name == "mulmod":
                     stack.append(a[0] * a[1] % a[2] if a[2] else 0)
                 elif name == "calldataload":
