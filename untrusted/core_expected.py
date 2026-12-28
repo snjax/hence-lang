@@ -167,6 +167,11 @@ def seat(families, name, keys):
         slot = d["slot"] + f["offset"]
     elif d["class"] == "direct":
         slot = int(d["base"], 0) + int(d["stride"], 0) * f["offset"] + keys[0]
+    elif d["class"] == "row":
+        index = 0
+        for bits, key in zip(d["keyBits"], keys, strict=True):
+            index = (index << bits) + key
+        slot = int(d["base"], 0) + int(d["stride"], 0) * f["offset"] + index
     else:
         words = (d["tag"] << 160 | keys[0], *keys[1:]) if d["tagBytes"] == 12 else (d["tag"], *keys)
         slot = (FORCED | hash_words(*words)) ^ f["offset"]

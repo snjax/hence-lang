@@ -1,4 +1,4 @@
-"""One storage layout scheme: scalars, direct address banks and flat hashes.
+"""One storage layout scheme: scalars, direct banks, rectangular tables and flat hashes.
 
 Bit 161 is clear in every direct slot and set in every hashed slot, so the
 regions are disjoint for any hash function. Offsets of record fields are
@@ -25,7 +25,7 @@ class Field:
 @dataclass(frozen=True)
 class Place:
     name: str
-    kind: str       # scalar, direct or hashed
+    kind: str       # scalar, direct, row, hashed or code
     base: int       # slot, bank base or tag
     keys: tuple
     fields: tuple
@@ -49,7 +49,17 @@ class Place:
             return self.base + f.offset
         if self.kind == "direct":
             return self.base + self.stride*f.offset + keys[0]
+        if self.kind == "row":
+            return self.base + self.stride*f.offset + sum(k << shift for k, shift in zip(keys, self.shifts(), strict=True))
         return (FORCED | hash_words(*self.preimage(keys))) ^ f.offset
+
+    def shifts(self):
+        """A coordinate is followed by the full widths of all later coordinates."""
+        at, shifts = 0, []
+        for key in reversed(self.keys):
+            shifts.append(at)
+            at += scalar_bits(key)
+        return shifts[::-1]
 
     def preimage(self, keys):
         if self.joined:
@@ -62,6 +72,8 @@ class Place:
             return d | {"slot": self.base}
         if self.kind == "direct":
             return d | {"base": hex(self.base), "stride": hex(self.stride), "keyBits": scalar_bits(self.keys[0])}
+        if self.kind == "row":
+            return d | {"base": hex(self.base), "stride": hex(self.stride), "keyBits": list(map(scalar_bits, self.keys))}
         return d | {"tag": self.base, "keys": list(self.keys), "tagBytes": 12 if self.joined else 32,
                     "widths": [20 if self.joined and i == 0 else 32 for i in range(len(self.keys))]}
 
@@ -138,6 +150,18 @@ def allocate(families, weights=None, packing=True, fixed=None, rows=()):
             slot = (slot+size-1)//size*size     # a key is combined with its bank by OR
             places[f.name] = Place(f.name, "direct", slot, f.keys, fields, transient, size)
             slot += size*words
+        # One complete rectangle per word. Use addition, so no alignment or gaps are needed.
+        # Keep long tuples on the hash path to bound the work of recovering a slot expression.
+        for f in group:
+            if transient or not 2 <= len(f.keys) <= 4 or not all(map(narrow, f.keys)):
+                continue
+            size = 1 << sum(map(scalar_bits, f.keys))
+            if slot + size > SEAT:
+                continue
+            fields, words = pack(f.fields, packing, f.words)
+            if slot + size*words <= SEAT:
+                places[f.name] = Place(f.name, "row", slot, f.keys, fields, stride=size)
+                slot += size*words
         tag = 0
         hashed = [f for f in group if f.name not in places]
         # The tag width is one choice for all hashed families.
@@ -160,14 +184,23 @@ def check(places):
         group = [p for p in places if p.transient == transient and p.kind != "code"]
         spans, tags = [], set()
         for p in group:
+            masks = {}
             for f in p.fields:
-                if f.shift+f.bits > 256 or f.offset >= WINDOW:
+                if f.shift < 0 or f.bits <= 0 or f.shift+f.bits > 256 or not 0 <= f.offset < WINDOW:
                     raise IRError(f"field {p.name}.{f.name} does not fit")
-            offsets = {f.offset for f in p.fields}
+                mask = ((1 << f.bits)-1) << f.shift
+                if masks.get(f.offset, 0) & mask:
+                    raise IRError(f"field {p.name}.{f.name} overlaps another field")
+                masks[f.offset] = masks.get(f.offset, 0) | mask
+            offsets = set(masks)
             if p.kind == "hashed":
                 if p.base in tags:
                     raise IRError(f"duplicate tag {p.base}")
                 tags.add(p.base)
+            elif p.kind == "row":
+                if len(p.keys) < 2 or not all(map(narrow, p.keys)) or p.stride != 1 << sum(map(scalar_bits, p.keys)):
+                    raise IRError(f"invalid row dimensions for {p.name}")
+                spans += [(p.base+p.stride*o, p.base+p.stride*(o+1)) for o in offsets]
             else:
                 size = 1 if p.kind == "scalar" else 1 << scalar_bits(p.keys[0])
                 step = 1 if p.kind == "scalar" else p.stride
@@ -179,5 +212,5 @@ def check(places):
             if c < b:
                 raise IRError("direct storage intervals overlap")
         for a, b in spans:
-            if (a >> 161) & 1 or a >> 161 != (b-1) >> 161 or b > 1 << 256:
+            if a < 0 or (a >> 161) & 1 or a >> 161 != (b-1) >> 161 or b > 1 << 256:
                 raise IRError("a direct slot sets the forced bit")

@@ -19,6 +19,7 @@ are different.
 ChosenEntry, Tills and Stand change an entry whose key is a choice of two. The code makes the choice with a jump
 or, in the method appoint of Stand, without one. LaterEnd stores the later one of two times.
 """
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -64,8 +65,18 @@ def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / ".work", prefix="keys-") as tmp:
         sources = {name: ROOT / f"tests/core/small/{name}.hence" for name in ("Queue", "Leader", "Extend", "ThreeRecords", "ChosenEntry", "Tills", "Stand", "LaterEnd", "ListBesideValue")}
+        sources["Board"] = ROOT / "tests/core/Board.hence"
         good = {name: Path(tmp) / name for name in sources}
         parallel([lambda name=name: accept(DRIVER, "build", sources[name], good[name], *FAST) for name in sources], 2)
+        # Exercise the actual certified layout, including the record with two flags and a full word.
+        board = json.loads((good["Board"] / "hints.json").read_text())
+        entries, placed = board["layout"]["entries"], board["places"]
+        flags = placed["posted"]["entry"]
+        need(flags == placed["halted"]["entry"] and placed["posted"]["shift"] != placed["halted"]["shift"],
+             "the two flags must share a word")
+        price = placed["price"]["entry"]
+        need(price != flags and all(len(entries[i].get("steps", [])) == 3 for i in (price, flags))
+             and "hashed" in entries[placed["quota"]["entry"]], "expected two rectangles beside a hashed table")
         tasks = []
         for i, (what, name, method, old, new, reasons, goal) in enumerate(FAULTS):
             old, new = bytes.fromhex(old), bytes.fromhex(new)

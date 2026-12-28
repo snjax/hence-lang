@@ -262,6 +262,8 @@ A constructor can compute a [deadline](expressions.md) that needs more than 256 
 
 A program that reads the storage directly finds the places in `hints.json` of the package: `places` names the entry of each field, and `layout` the slots of the entries. Where fields share a slot, `shift` is the lowest bit of a field. Its value reaches up to the next field in this slot, and the bits above the last field are zero. The certificate says that the fields have these places, and that no call changes any other storage of the contract. The report lists the fields without a place under `computed`.
 
-An entry of an `entity` or a `relation` has a place that depends on its key. For one `entity` with addresses as keys the compiler can take the address itself as the slot. The other places are hashes. Two of them could only meet if two hashes collide, and the report states a [bound for the probability](../trust.md#the-hash-function).
+A table can occupy a range of consecutive slots. For example, the compiler can store `rate(Coin, Coin)` at `base + 256 * i + j` when both keys use one byte. Reserving a range costs no gas. Only the slots the contract actually touches incur storage costs. The verifier checks the range for every possible key, including keys that never occur in a test.
+
+A pair of addresses is too wide for this scheme. The compiler uses a tagged hash for such tables. A fixed bit separates hashed slots from direct slots. The report states the [collision bound](../trust.md#the-hash-function) for the hashed part.
 
 Meaning: none, this belongs to the bytecode and not to the specification.

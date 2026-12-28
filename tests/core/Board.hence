@@ -1,0 +1,17 @@
+contract Board {
+  enum Asset { a, b, c }
+  relation price(Asset, Asset, Asset): UInt
+  relation posted(Asset, Asset, Asset): bool
+  relation halted(Asset, Asset, Asset): bool
+  state owner: address
+  relation quota(address, address): UInt
+  constructor() { owner = caller }
+  external set(i: Asset, j: Asset, k: Asset, x: UInt) {
+    price(i, j, k) = x
+    posted(i, j, k) = true
+  }
+  external stop(i: Asset, j: Asset, k: Asset) { halted(i, j, k) = true }
+  external view get(i: Asset, j: Asset, k: Asset) = price(i, j, k)
+  external view live(i: Asset, j: Asset, k: Asset) = posted(i, j, k) && !halted(i, j, k)
+  external setLimit(who: address, x: UInt) { quota(caller, who) = x }
+}

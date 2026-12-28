@@ -164,7 +164,22 @@ def also(*new):
     return Same([entries(*new)])
 
 
+GRID = path(1, {"row": 2, "size": 2}, ROW(2))
+BOOK = {"hashed": 0, "widths": [32, 32], "fields": 1}
+
+
 CASES = {
+    # Direct coordinates and native hashes coexist. A bad interval must fail even when this method never visits it.
+    "native grid": Case("relation grid(bool, bool): uint256\n  relation book(address, address): uint256\n  state last: uint256",
+                        "put(bool,bool,uint256)", "grid(who, to) = n",
+                        f"{BIT} 36 CALLDATALOAD 1 SHR @fail JUMPI 68 CALLDATALOAD {WHO} 1 SHL 36 CALLDATALOAD ADD 1 ADD SSTORE",
+                        [GRID, BOOK, {"scalar": [5]}], {"grid": place(0), "book": place(1), "last": place(2)}, {
+        "coordinates reversed": (f"{WHO} 1 SHL 36 CALLDATALOAD ADD", f"36 CALLDATALOAD 1 SHL {WHO} ADD"),
+        "row alias": entries(path(1, ROW(2), ROW(2)), BOOK, {"scalar": [5]}),
+        "last element overlaps scalar": entries(GRID, BOOK, {"scalar": [4]}),
+        "row touches hash region": entries(path(2**161-3, {"row": 2, "size": 2}, ROW(2)), BOOK, {"scalar": [5]}),
+        "native hashes with a hash link": entries(GRID, BOOK, path(5, {"hash": True})),
+        "duplicate native tag": entries(GRID, BOOK, BOOK | {"widths": []})}),
     # A mapping of Solidity beside a word at a small slot.
     "mapping": Case(UNITS, CREDIT, CREDITS, f"{SMALL} {add(hashed(WHO, 1))} {LAST}", [ONE, {"scalar": [0]}],
                     {"units": place(0), "last": place(1)}, {

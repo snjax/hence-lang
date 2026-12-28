@@ -542,16 +542,23 @@ def granted(routine):
 def entries(places, logical):
     """The Lean layout and the place of every storage family field."""
     layout, index = [], {}
-    for k, p in enumerate(q for q in places.values() if not q.transient and q.kind != "code"):
+    for p in places.values():
+        if p.transient or p.kind == "code":
+            continue
+        k = len(layout)
         words = len({f.offset for f in p.fields})
         if p.kind == "scalar":
             layout.append({"scalar": [p.base+i for i in range(words)]})
         elif p.kind == "direct":
             layout.append({"direct": [hex(p.base + p.stride*i) for i in range(words)], "bits": p.json()["keyBits"]})
+        elif p.kind == "row":
+            steps = [{"row": 1 << shift, "size": 1 << ir.scalar_bits(key)} for key, shift in zip(p.keys, p.shifts())]
+            layout.extend({"root": p.base + p.stride*i, "steps": steps, "fields": 1} for i in range(words))
         else:
             layout.append({"hashed": p.base, "widths": p.json()["widths"], "fields": words})
         for f in p.fields:
-            index[f.name if logical else f"{p.name}.{f.name}" if f.name else p.name] = {"entry": k, "field": f.offset, "shift": f.shift}
+            entry, field = (k + f.offset, 0) if p.kind == "row" else (k, f.offset)
+            index[f.name if logical else f"{p.name}.{f.name}" if f.name else p.name] = {"entry": entry, "field": field, "shift": f.shift}
     hashed = [p for p in places.values() if p.kind == "hashed" and not p.transient]
     fields = max((len({f.offset for f in p.fields}) for p in hashed), default=1)
     return {"entries": layout, "tagBytes": 12 if hashed and hashed[0].joined else 32,

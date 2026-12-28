@@ -105,7 +105,7 @@ def alone(nodes):
 
 def places_of(families, hints):
     """The places that the hints of a package describe."""
-    from .ir import IRError
+    from .ir import IRError, scalar_bits
     from .layout import Field, Place
     out = {}
     for d in hints["families"]:
@@ -116,8 +116,11 @@ def places_of(families, hints):
         fields = tuple(Field(**x) for x in d["fields"])
         if any(x.shift or x.bits != 256 for x in fields):
             raise IRError("an upgrade of packed storage is not supported yet")
-        base = d["slot"] if kind == "scalar" else int(d["base"], 0) if kind == "direct" else d["tag"]
-        out[d["name"]] = Place(d["name"], kind, base, f.keys, fields, stride=int(d["stride"], 0) if kind == "direct" else 1 << 162,
+        if kind == "row" and d["keyBits"] != list(map(scalar_bits, f.keys)):
+            raise IRError(f"wrong row widths for {f.name}")
+        bank = kind in ("direct", "row")
+        base = d["slot"] if kind == "scalar" else int(d["base"], 0) if bank else d["tag"]
+        out[d["name"]] = Place(d["name"], kind, base, f.keys, fields, stride=int(d["stride"], 0) if bank else 1 << 162,
                                joined=kind == "hashed" and d["tagBytes"] == 12)
     return out
 
@@ -132,6 +135,8 @@ def vacant(places):
             used |= {range(p.base+o, p.base+o+1) for o in offsets}
         elif p.kind == "direct":
             used |= {range(p.base+p.stride*o, p.base+p.stride*o+(1 << scalar_bits(p.keys[0]))) for o in offsets}
+        elif p.kind == "row":
+            used |= {range(p.base+p.stride*o, p.base+p.stride*(o+1)) for o in offsets}
     at = 0
     while True:
         hit = [u for u in used if at in u]

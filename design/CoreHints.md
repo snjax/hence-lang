@@ -128,6 +128,10 @@ python3 -m backend.core Factory.json Exchange.json     # a specification and the
 
 A key of at most 16 bits, such as the index of an enumeration, gets a direct bank among the scalars. Its base is a multiple of the bank size, because the key is combined with it by OR. The banks of a direct entry are listed one by one.
 
+For two to four narrow keys the compiler can use one rectangle per physical word. A rectangle is a `root` followed by `steps` with `row` and `size`, without a hash link. Each step adds its key times the stride in `row`. For keys of 8 and 16 bits, strides are 65536 and 1. The next word starts 16777216 slots later. The first root need not be aligned. Fields that share one word refer to the same entry at different shifts. An upgrade preserves the dimensions and skips the whole interval when allocating a new scalar.
+
+In a layout with tagged hashes, `Layout.plain` checks all such rows for non-overlap, absence of wrap and a clear bit 161. It rejects any chain containing a hash link. Without tagged hashes the existing `Layout.chains` check applies to paths, including those imported from Solidity and Vyper. If the full rectangle would reach the upgrade slot, the native allocator keeps the hash scheme.
+
 The slot of a hashed field is `(2^161 ||| H(tag, keys…)) ^^^ field`. With a 12-byte tag the first key is an address sharing the tag's word. The default layout may pack several fields into one slot. Each range starts at `shift` and spans `bits` bits. The verifier checks disjointness and coverage.
 
 Two representations split a scalar across physical fields. The `part` tag selects the mathematical projection in [`Piece`](../Hence/Core/Exec/Statement.lean).

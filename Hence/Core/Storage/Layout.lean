@@ -2,7 +2,7 @@ import Hence.Core.Storage.Risk
 
 /-! Where the storage of a contract is.
 
-There are two schemes. In ours, scalars and direct banks live where bit 161 is clear. A hashed cell lives at
+There are two schemes. In ours, scalars, direct banks and rectangular tables live where bit 161 is clear. A hashed cell lives at
 `(2^161 ||| H(tag, k1, …, kn)) ^^^ field`. The forced bit separates the two regions for every `H`. A field is combined by
 XOR, so no carry can leave the region and the fields of one record are always distinct.
 
@@ -83,7 +83,8 @@ structure Cell where
 def Entry.spans : Entry → List (Nat × Nat)
   | .scalar slots => slots.map (·, 1)
   | .direct banks bits => banks.map (·, 2^bits)
-  | .hashed .. | .chain .. => []
+  | .hashed .. => []
+  | .chain first _ => [(first.start, span first.dims)]
 
 def Entry.tag? : Entry → Option Nat
   | .hashed tag .. => some tag
@@ -96,6 +97,7 @@ def apart (a b : Nat × Nat) : Bool := a.1 + a.2 ≤ b.1 || b.1 + b.2 ≤ a.1
 
 def Entry.bounded (tagBytes fieldBits : Nat) : Entry → Bool
   | .hashed tag _ fields => tag < 256^tagBytes && fields ≤ 2^fieldBits
+  | .chain first rest => rest.isEmpty && fine first.dims
   | _ => true
 
 /-- The ways to the cells of an entry, one per field. Scalars and banks have ways without a hash. -/
@@ -112,8 +114,10 @@ def Entry.isChain : Entry → Bool
   | .chain .. => true
   | _ => false
 
-/-- The layout has the scheme of Solidity and Vyper. -/
-def Layout.chained (L : Layout) : Bool := L.entries.any Entry.isChain
+/-- A row without hash links can also live in the direct region of the native layout.
+    As soon as native hashes occur, every row must pass the native interval checks. -/
+def Layout.chained (L : Layout) : Bool :=
+  L.entries.any Entry.isChain && !L.entries.any (·.tag?.isSome)
 
 /-- What has to be assumed about the hash. Without a hash behind which a record takes slots by addition, the fixed slots are
     never in danger. -/
@@ -314,9 +318,23 @@ private structure Placed (L : Layout) (c : Cell) (e : Entry) (s : Nat × Nat) (o
     L.slot d = L.slot c → d.keys = c.keys
 
 private theorem placed {c : Cell} {e : Entry} (he : L.entries[c.entry]? = some e)
-    (adm : e.Admits c.keys c.field) (dir : e.tag? = none) (ours : e.isChain = false) : ∃ s off, Placed L c e s off := by
+    (adm : e.Admits c.keys c.field) (dir : e.tag? = none) (f : L.Facts) : ∃ s off, Placed L c e s off := by
   cases e with
-  | hashed | chain => contradiction
+  | hashed => contradiction
+  | chain first rest =>
+    have h := f.bounded _ (List.mem_of_getElem? he)
+    simp [Entry.bounded] at h
+    obtain ⟨rfl,ok⟩ := h
+    obtain ⟨below,hf⟩ := adm
+    refine ⟨(first.start,span first.dims),along first.dims c.keys,by simp [Entry.spans,hf],
+      by simp [Layout.slot,he,links,arrive,Row.far],along_lt below,?_⟩
+    intro d hd _ _ ad eq
+    simp only [Layout.slot,he,hd,links,arrive,Row.far] at eq
+    have take := along_inj ok ad.1 below (Nat.add_left_cancel eq)
+    have lc := below.length
+    have ld := ad.1.length
+    simp [limits] at lc ld
+    rwa [List.take_of_length_le (Nat.le_of_eq ld),List.take_of_length_le (Nat.le_of_eq lc)] at take
   | scalar slots =>
     obtain ⟨ks,hi⟩ := adm
     refine ⟨(slots[c.field],1),0,by simp [Entry.spans,hi],by simp [Layout.slot,he,hi],Nat.one_pos,?_⟩
@@ -353,27 +371,23 @@ private theorem field_lt (f : L.Facts) {c : Cell} {tag : Nat} {ws : List Nat} {n
   simp only [Entry.bounded,Bool.and_eq_true,decide_eq_true_eq] at this
   exact Nat.lt_of_lt_of_le adm.2 this.2
 
-omit H in
-private theorem ours (no : L.chained = false) {i : Nat} {e : Entry} (he : L.entries[i]? = some e) : e.isChain = false :=
-  Bool.eq_false_iff.mpr (List.any_eq_false.mp no e (List.mem_of_getElem? he))
-
-private theorem plain_lt (f : L.Facts) (no : L.chained = false) {c : Cell} (v : L.Valid c) : L.slot c < modulus := by
+private theorem plain_lt (f : L.Facts) {c : Cell} (v : L.Valid c) : L.slot c < modulus := by
   obtain ⟨e,he,adm⟩ := v
   cases tag : e.tag? with
-  | none => obtain ⟨_,_,p⟩ := placed he adm tag (ours no he); exact (p.low f he).2
+  | none => obtain ⟨_,_,p⟩ := placed he adm tag f; exact (p.low f he).2
   | some =>
     cases e <;> try contradiction
     rw [(hashed_slot he).2]
     exact hashedSlot_lt (H.lt _) f.bits (field_lt f he adm)
 
-private theorem plain_inj (f : L.Facts) (no : L.chained = false) {asked : List Bytes}
+private theorem plain_inj (f : L.Facts) {asked : List Bytes}
     (safe : ¬ Meets H L.risk (L.named ++ asked)) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)
     (ac : L.Asked asked c) (ad : L.Asked asked d) (eq : L.slot c = L.slot d) : c = d := by
   have ⟨e,he,ae⟩ := vc
   have ⟨g,hg,ag⟩ := vd
   cases te : e.tag? with
   | none =>
-    obtain ⟨s,off,p⟩ := placed he ae te (ours no he)
+    obtain ⟨s,off,p⟩ := placed he ae te f
     cases tg : g.tag? with
     | some =>
       cases g <;> try contradiction
@@ -381,7 +395,7 @@ private theorem plain_inj (f : L.Facts) (no : L.chained = false) {asked : List B
       rw [eq,(hashed_slot hg).2,hashedSlot_bit f.bits (field_lt f hg ag)] at clear
       contradiction
     | none =>
-      obtain ⟨t,off',q⟩ := placed hg ag tg (ours no hg)
+      obtain ⟨t,off',q⟩ := placed hg ag tg f
       have disjoint : ∀ {a b : Nat × Nat}, apart a b = true → a = s ∧ b = t ∨ a = t ∧ b = s → False := by
         intro a b h which
         simp only [apart,Bool.or_eq_true,decide_eq_true_eq] at h
@@ -407,7 +421,7 @@ private theorem plain_inj (f : L.Facts) (no : L.chained = false) {asked : List B
     have fc := field_lt f he ae
     cases tg : g.tag? with
     | none =>
-      obtain ⟨_,_,q⟩ := placed hg ag tg (ours no hg)
+      obtain ⟨_,_,q⟩ := placed hg ag tg f
       have clear := (q.low f hg).1
       rw [←eq,sl,hashedSlot_bit f.bits fc] at clear
       contradiction
@@ -552,23 +566,23 @@ private theorem chain_inj (f : L.Ways) {asked : List Bytes} (safe : ¬ Meets H L
 /-! ### Both schemes -/
 
 omit H in
-private theorem schemes (wf : L.WellFormed) : L.Ways ∨ L.Facts ∧ L.chained = false := by
+private theorem schemes (wf : L.WellFormed) : L.Ways ∨ L.Facts := by
   unfold Layout.WellFormed Layout.check at wf
   rw [Bool.and_eq_true] at wf
   replace wf := wf.2
   split at wf
   · exact .inl (chain_facts wf)
-  · next no => exact .inr ⟨facts wf,Bool.eq_false_iff.mpr no⟩
+  · exact .inr (facts wf)
 
 theorem Layout.slot_lt (wf : L.WellFormed) {c : Cell} (v : L.Valid c) : L.slot c < modulus :=
-  (schemes wf).elim (chain_lt · v) fun ⟨f,no⟩ => plain_lt f no v
+  (schemes wf).elim (chain_lt · v) (plain_lt · v)
 
 /-- For every hash: cells whose preimages do not collide never alias. -/
 theorem Layout.slot_inj (wf : L.WellFormed) {asked : List Bytes}
     (safe : ¬ Collides H L.risk asked) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)
     (ac : L.Asked asked c) (ad : L.Asked asked d) (eq : L.slot c = L.slot d) : c = d :=
   have meets : ¬ Meets H L.risk (L.named ++ asked) := fun h => safe (.inl h)
-  (schemes wf).elim (chain_inj · meets vc vd ac ad eq) fun ⟨f,no⟩ => plain_inj f no meets vc vd ac ad eq
+  (schemes wf).elim (chain_inj · meets vc vd ac ad eq) (plain_inj · meets vc vd ac ad eq)
 
 theorem Layout.slot_eq_iff (wf : L.WellFormed) {asked : List Bytes}
     (safe : ¬ Collides H L.risk asked) {c d : Cell} (vc : L.Valid c) (vd : L.Valid d)

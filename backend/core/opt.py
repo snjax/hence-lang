@@ -680,6 +680,11 @@ def lower(nodes, places, names, shared=False):
             elif p.kind == "direct":
                 base = p.base + p.stride*f.offset
                 slot = op("or", keys[0], base) if base else keys[0]
+            elif p.kind == "row":
+                slot = p.base + p.stride*f.offset
+                for k, shift in zip(keys, p.shifts(), strict=True):
+                    term = op("shl", shift, k) if shift else k
+                    slot = op("add", slot, term) if slot else term
             else:
                 if p.joined:
                     pre = (op("or", keys[0], p.base << 160) if p.base else keys[0], *keys[1:])
@@ -744,8 +749,11 @@ def lower(nodes, places, names, shared=False):
                     slots.append(None if index is None else ("hole", at+index, width))
                     continue
                 f = p.field(w["field"])
-                slot = None if p.kind == "hashed" else p.slot(keys, w["field"]) if all(isinstance(k, int) for k in keys) else \
-                    (keys[0], p.slot((0,), w["field"]))
+                slot = None
+                if p.kind != "hashed" and all(isinstance(k, int) for k in keys):
+                    slot = p.slot(keys, w["field"])
+                elif p.kind == "direct":
+                    slot = (keys[0], p.slot((0,), w["field"]))
                 slots.append(None if slot is None else (slot, f.shift, f.bits))
             out.append(replace(n, attrs=n.attrs | {"slots": slots}))
         else:
