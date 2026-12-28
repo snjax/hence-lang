@@ -60,6 +60,22 @@ class StackArguments(unittest.TestCase):
         self.assertEqual(engine.prepare(words, ("y", "x", "y"), set(), set())[1:], (b"\x81", ()))
         self.assertEqual(engine.prepare(words, (), set(), set())[1:], (b"", words))
 
+    def test_repeated_suffix(self):
+        # Both (1, 2) and (1, 0, 1, 2) start with 1. Extend the longer match.
+        goal = (0, 1, 0, 1, 2)
+        self.assertEqual(stack.arrange(goal[1:], goal, (False,)*3, (None,)*3, 1), (4, (("dup", 2),)))
+        # A full match can still need another copy below the arguments.
+        _, moves = stack.arrange(goal, goal, (True, False, False), (None,)*3, 1)
+        words = list(goal)
+        for op, i in moves:
+            if op == "dup":
+                words.insert(0, words[i-1])
+            else:
+                self.assertEqual(op, "swap")
+                words[0], words[i] = words[i], words[0]
+        self.assertEqual(tuple(words[:5]), goal)
+        self.assertIn(0, words[5:])
+
     def test_long_call(self):
         # A shared routine with repeated arguments and two cheap constants.
         frame = (0, 5, 9, 7, 8, 1, 3, 6)

@@ -44,6 +44,14 @@ def arrange(pattern, goal, keep, loads, weight):
                     total += loads[i]-again[i]
         return total
 
+    if n > 3:
+        # Long calls can extend a suffix of the goal at the top of the stack
+        # or start again with its last argument. Try labels in index order.
+        extend = {}
+        for k in range(n, 0, -1):
+            prefix = goal[n-k:]
+            allowed = {goal[-1]} if k == n else {goal[-1], goal[n-k-1]}
+            extend.setdefault(prefix[0], []).append((prefix, sorted(allowed)))
     start = tuple(pattern)
     estimate = bound(start)
     queue, best, tick = [(estimate, 0, 0, start, (), estimate)], {start: 0}, 0
@@ -63,22 +71,23 @@ def arrange(pattern, goal, keep, loads, weight):
                 best[t] = c
                 tick += 1
                 # SWAP preserves operand counts. POP only removes DEAD.
-                # Only DUP and a reload can change the lower bound.
-                lower = bound(t) if len(t) > len(s) else estimate
+                # Adding operands cannot reduce a zero lower bound.
+                lower = bound(t) if estimate and len(t) > len(s) else estimate
                 heappush(queue, (c+lower, tick, c, t, path+(move,), lower))
-        # Long operand lists are built strictly from the last operand up.
-        inplace = None
         if n > 3:
-            done = next(k for k in range(n, -1, -1) if s[:k] == goal[n-k:])
-            inplace = {goal[n-k-1] for k in (done, 0) if k < n}
-        for i, w in enumerate(want):
-            if s.count(i) < w or inplace:
-                if inplace is not None and i not in inplace:
-                    continue
-                if i in s[:DEEP]:
-                    offer((i,)+s, 3+weight, ("dup", s.index(i)+1))
-                if loads[i] is not None:
-                    offer((i,)+s, loads[i], ("load", i))
+            todo = (goal[-1],)
+            if s:
+                for prefix, allowed in extend.get(s[0], ()):
+                    if s[:len(prefix)] == prefix:
+                        todo = allowed
+                        break
+        else:
+            todo = [i for i, w in enumerate(want) if s.count(i) < w]
+        for i in todo:
+            if i in s[:DEEP]:
+                offer((i,)+s, copy, ("dup", s.index(i)+1))
+            if loads[i] is not None:
+                offer((i,)+s, loads[i], ("load", i))
         if s and s[0] == DEAD:
             offer(s[1:], 2+weight, ("pop",))
         for d in range(1, min(len(s), DEEP+1)):
