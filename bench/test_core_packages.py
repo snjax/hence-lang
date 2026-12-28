@@ -188,6 +188,19 @@ class Measurement(unittest.TestCase):
 class Writes(unittest.TestCase):
     target = "0x" + "11"*20
 
+    def test_accesses(self):
+        import core_gas
+        def step(pc, op, gas, depth=1):
+            return dict(pc=pc, op=op, gas=gas, depth=depth, stack=["0x0001"])
+        steps = [step(9, "SLOAD", 9000), step(10, "CALL", 6900), step(9, "SSTORE", 3800, 2),
+                 step(11, "SLOAD", 1500), step(12, "TSTORE", 1400), step(13, "SSTORE", 1300),
+                 step(14, "SLOAD", 10)]
+        self.assertEqual(core_gas.accesses(steps), [
+            dict(pc=9, op="SLOAD", slot="0x1", cold=True), dict(pc=10, op="CALL"),
+            dict(pc=11, op="SLOAD", slot="0x1", cold=False), dict(pc=12, op="TSTORE", slot="0x1"),
+            dict(pc=13, op="SSTORE", slot="0x1"), dict(pc=14, op="SLOAD", slot="0x1")])
+        self.assertEqual(core_gas.accesses([]), [])
+
     def store(self, slot, value, depth=1):
         return dict(op="SSTORE", depth=depth, stack=[hex(value), hex(slot)])
 

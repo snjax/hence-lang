@@ -1,0 +1,10 @@
+// The accepted index set fits inside the positive part of the ABI type.
+contract Coins {
+  enum Coin { a, b, c }
+
+  external distinct(i: Coin, j: Coin) {
+    return i != j
+  }
+
+  abi { distinct(int128, int128) }
+}

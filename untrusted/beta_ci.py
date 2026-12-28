@@ -136,6 +136,7 @@ SUITES = {
         TOOLS,
         (*PY, "untrusted/test_core_round.py", "--anvil"),
         (*PY, "bench/test_core_packages.py"),
+        (*PY, "bench/studies/check.py"),
     ],
     # The smallest contracts that show one step of the engine. There are hundreds, so two jobs share them.
     # The search has its own budget. This limit only ends a hang, also on a slow machine. RipeClub took 626 s on four processors

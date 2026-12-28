@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.core import codegen, evm, ir, layout, opt
+from backend.core import cfg, codegen, evm, forward, ir, layout, nat, opt, outline as pieces
 from backend.core.identity import identity
 from backend.core.outline import share as outline
 
@@ -105,6 +105,128 @@ class Conditional(unittest.TestCase):
         # A user function can already have the obvious generated name.
         p.functions["piece1"] = ir.Function("piece1", (), 0, [ir.Node("return")])
         self.assertIn("piece2", outline(p, 1.08).functions)
+
+
+class ScaledLimits(unittest.TestCase):
+    def test_thresholds(self):
+        flag, amount = nat.word(["which"], 1), nat.word(["a"], evm.MAX)
+        path = nat.Path(None)
+        factor = nat.ite(flag, nat.lit(3), nat.lit(5))
+        for args in ((factor, amount), (amount, factor)):
+            product = nat.term("mul", *args)
+            for op, cap, x, y in (("lt", 15, 4, 2), ("le", 15, 5, 3), ("lt", 17, 5, 3), ("lt", 1, 0, 0)):
+                self.assertEqual(path.scaled_limit(op, product, nat.lit(cap)),
+                                 (amount, nat.ite(flag, nat.lit(x), nat.lit(y))))
+
+    def test_keep_original(self):
+        flag, amount = nat.word(["which"], 1), nat.word(["a"], evm.MAX)
+        path = nat.Path(None)
+
+        def limit(op="le", unit=nat.ONE, cap=nat.lit(10), q=amount):
+            product = nat.term("mul", q, nat.ite(flag, unit, nat.lit(3)))
+            return path.scaled_limit(op, product, cap)
+        self.assertIsNone(limit(op="eq"))
+        self.assertIsNone(limit(unit=nat.ZERO))
+        self.assertIsNone(limit(unit=amount))
+        self.assertIsNone(limit(cap=nat.ZERO, op="lt"))
+        self.assertIsNone(limit(cap=amount))
+        self.assertIsNone(limit(q=nat.word(["small"], 100)))
+
+
+class EntryBounds(unittest.TestCase):
+    def guards(self, typ, limit, op="ge", before=(), error=None):
+        m = ir.Method("at", ((typ, "index"),))
+        b = cfg.Builder(ir.Program("Indices", methods=[m]), opt.Names(), m)
+        check = ir.Node(op, ("ok",), (limit, "index"))
+        fail = ir.Node("revert", attrs=error or {})
+        branch = ir.Node("if", args=("ok",), blocks=([ir.Node("yield")], [fail]))
+        b.entry(True, [*before, check, branch])
+        # The value and minimum calldata length checks always stay.
+        return sum(n.op == "guard" for n in b.block.insts)
+
+    def test_unsigned_bound_implies_clean_encoding(self):
+        for typ, limit in (("int8", 127), ("int128", 2**127-1), ("uint8", 255),
+                           ("address", 2**160-1), ("bool", 1)):
+            with self.subTest(typ=typ):
+                self.assertEqual(self.guards(typ, limit), 2)
+                self.assertEqual(self.guards(typ, limit+1), 3)
+        self.assertEqual(self.guards("bytes1", 1), 3)
+        for op in ("le", "sgt", "slt", "ne"):
+            self.assertEqual(self.guards("int128", 2, op), 3)
+
+    def test_other_observations_still_require_abi_check(self):
+        for op in ("load", "invoke", "call", "store", "return", "revert", "log"):
+            with self.subTest(op=op):
+                self.assertEqual(self.guards("int128", 2, before=[ir.Node(op)]), 3)
+        self.assertEqual(self.guards("int128", 2, error={"error": "InvalidIndex"}), 3)
+
+
+class SharedReads(unittest.TestCase):
+    fields = {"params": ir.Family("params", fields=(("rate", 16), ("cap", 16)))}
+    places = layout.allocate(fields.values())
+    rate = ir.Node("sload", ("rate",), attrs={"family": "params", "field": "rate"})
+    cap = ir.Node("sload", ("cap",), attrs={"family": "params", "field": "cap"})
+    call = ir.Node("invoke", ("value",), ("amount",), {"function": "fee"})
+    guard = ir.Node("if", args=("arg",), blocks=([ir.Node("yield")], [ir.Node("revert")]))
+    result = ir.Node("return", args=("rate",))
+
+    def plans(self, body, places=None):
+        fee = ir.Function("fee", ("arg",), 1, body, shared=True)
+        use = ir.Method("trade", body=[self.cap, self.call, ir.Node("return", args=("cap", "value"))])
+        program = ir.Program("Fees", self.fields, functions={"fee": fee}, methods=[use])
+        return forward.plan(program, places or self.places, ["fee"])
+
+    def test_cold_read_after_check(self):
+        plans = self.plans([self.guard, self.rate, self.result])
+        self.assertEqual(plans["fee"].body, [self.rate, self.result])
+        body = forward.rewrite([self.call], plans, opt.Names())
+        self.assertEqual([n.op for n in body], ["if", "load", "invoke"])
+        self.assertEqual(body[0].args, ("amount",))
+        self.assertEqual(body[2].args[-1], body[1].out[0])
+        self.assertEqual(self.plans([self.rate, self.result], layout.allocate(self.fields.values(), packing=False)), {})
+
+    def test_all_paths(self):
+        left = [self.rate, ir.Node("return", args=("rate",))]
+        right = [self.cap, ir.Node("return", args=("cap",))]
+        def branch(other):
+            return [ir.Node("if", args=("arg",), blocks=(left, other))]
+        self.assertIn("fee", self.plans(branch(right)))
+        self.assertEqual(self.plans(branch([ir.Node("return", args=(0,))])), {})
+        self.assertEqual(self.plans([ir.Node("call"), *left]), {})
+        typed = ir.Node("if", args=("arg",), blocks=([ir.Node("yield")], [ir.Node("revert", args=(1,))]))
+        self.assertEqual(self.plans([typed, *left]), {})
+        self.assertEqual(self.plans([ir.Node("tload", ("v",), attrs={"family": "params"}), *left]), {})
+
+    def test_barriers(self):
+        # The caller reads the cap, a helper updates the rate, then the caller needs the whole word again.
+        write = ir.Node("sstore", args=(4,), attrs=self.rate.attrs)
+        for body, count in (([write], 2), ([ir.Node("call")], 2), ([], 1)):
+            with self.subTest(body=body):
+                f = ir.Function("update", (), 0, [*body, ir.Node("return")], shared=True)
+                p = ir.Program("Fees", self.fields, functions={"update": f})
+                nodes = [self.cap, ir.Node("invoke", attrs={"function": "update"}), self.rate,
+                         ir.Node("return", args=("cap", "rate"))]
+                names = opt.Names()
+                lowered = opt.lower(opt.inline(p, nodes, names, shared={"update"}), self.places, names)
+                actual = opt.optimize(lowered, names)
+                self.assertEqual(sum(n.op == "load" for n in actual), count)
+
+    def test_environment_result(self):
+        # Only one caller needs the clock after computing the price.
+        methods, group = [], []
+        for prefix, outputs in (("a", (0, 1)), ("b", (1,))):
+            t, value = prefix + "time", prefix + "price"
+            body = [ir.Node("timestamp", (t,)), ir.Node("add", (value,), (t, 7)),
+                    ir.Node("return", args=(t, value) if prefix == "a" else (value,))]
+            m = ir.Method(prefix, returns=("uint256",)*len(outputs), body=body)
+            methods.append(m)
+            group.append(pieces.Piece((("method", m.signature), ()), 0, 2, (), outputs, (7,)))
+        p = ir.Program("Prices", methods=methods)
+        pieces.extract(p, group, "price")
+        ir.validate(p)
+        self.assertEqual(p.functions["price"].results, 1)
+        self.assertEqual([n.op for n in opt.clean(methods[0].body)], ["timestamp", "invoke", "return"])
+        self.assertEqual([n.op for n in opt.clean(methods[1].body)], ["invoke", "return"])
 
 
 class PackedWrites(unittest.TestCase):

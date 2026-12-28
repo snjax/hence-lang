@@ -10,7 +10,7 @@ from . import evm, fixed, ir
 from .evm import MAX
 from .interp import reason
 from .ir import IRError
-from .opt import FLAGS, STORES, fold, repeats
+from .opt import FLAGS, STORES, fold, guard, repeats
 
 
 @dataclass
@@ -43,6 +43,22 @@ IMPURE = {"load", "store", "log", "call", "staticcall", "create", "balance", "se
 ACTS = {"store", "log", "call", "staticcall", "create", "perform"}      # what a path leaves behind for good
 RET = "$ret"            # the return address of a shared function
 SWAPPED = {"lt": "gt", "gt": "lt", "slt": "sgt", "sgt": "slt"}
+
+
+def entry_bounds(nodes):
+    """Unsigned upper bounds checked on raw ABI words before any effect or other kind of exit."""
+    tests, bounds = {}, {}
+    for n in nodes:
+        if n.op in ir.PURE:
+            tests[n.out[0]] = n.op, n.args
+        elif guard(n):
+            op, args = tests.get(n.args[0], (None, ()))
+            if op == "ge" and isinstance(args[0], int):
+                limit, x = args
+                bounds[x] = min(bounds.get(x, MAX), limit)
+        else:
+            break
+    return bounds
 
 
 class Builder:
@@ -121,7 +137,7 @@ class Builder:
         self.add("guard", bad, attrs={"to": target}, line=line)
 
     # ABI
-    def entry(self, guard_value):
+    def entry(self, guard_value, nodes):
         words = self.m.words()
         for i, (t, n) in enumerate(words):
             self.leaves[n] = ("arg", i)
@@ -133,7 +149,14 @@ class Builder:
         if words or not self.m.selector & 255:
             self.leaves["calldatasize"] = ("calldatasize",)
             bad.append(self.pure("lt", "calldatasize", need))
+        bounds = entry_bounds(nodes)
         for t, n in words:
+            # E.g. i <= 2 on the raw word already excludes every negative or unclean int128.
+            # A bytesN is left aligned, so a small integer need not be a valid encoding.
+            if n in bounds and not t.startswith("bytes"):
+                bits = ir.scalar_bits(t) - (1 if t.startswith("int") else 0)
+                if bounds[n] < 1 << bits:
+                    continue
             self.check_type(t, n, bad)
         for b in bad:
             self.guard(b, FAIL, self.m.line)
@@ -441,7 +464,7 @@ def build(program, method, nodes, names, guard_value=False, constructor=False, f
     if isinstance(method, ir.Function):
         b.function = method
     elif not constructor and method is not program.receive:
-        b.entry(guard_value)
+        b.entry(guard_value, nodes)
     b.body(nodes)
     f = Graph(b)
     f.resolve()

@@ -1,0 +1,14 @@
+// A variable key after all the entries have been read.
+contract Select {
+  enum Coin { a, b, c }
+  state balance: UInt[Coin]
+
+  external set(k: Coin, amount: UInt) {
+    balance[k] = amount
+  }
+
+  external quote(k: Coin) {
+    each j in Coin { require balance[j] > 0 }
+    return balance[k]
+  }
+}

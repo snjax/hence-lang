@@ -214,6 +214,13 @@ def fold(op, a, defs):
 FLAGS = {"lt", "gt", "le", "ge", "eq", "ne", "iszero", "slt", "sgt"}
 
 
+def guard(n):
+    """A check that lets the true path through and reverts without data on the false path."""
+    def bare(block, op):
+        return len(block) == 1 and block[0].op == op and not block[0].args and not block[0].attrs
+    return n.op == "if" and not n.out and bare(n.blocks[0], "yield") and bare(n.blocks[1], "revert")
+
+
 def falls(n):
     """Whether control continues after this node."""
     return n.op != "if" or any(b[-1].op == "yield" for b in n.blocks)
@@ -371,9 +378,9 @@ class Simplify:
         out.append(replace(n, args=args, blocks=tuple(blocks)))
 
 
-def simplify(nodes, names):
+def simplify(nodes, names, available=None):
     s = Simplify(names)
-    nodes = s.block(nodes, {}, {})
+    nodes = s.block(nodes, {}, dict(available or {}))
     return clean(finish(nodes, s))
 
 
@@ -469,10 +476,10 @@ def merge(n, middle, m, names, defs):
     return replace(n, out=outs, blocks=tuple(blocks))
 
 
-def optimize(nodes, names):
+def optimize(nodes, names, available=None):
     """Simplify and merge conditionals until nothing changes."""
     while True:
-        nodes, merged = simplify(nodes, names), []
+        nodes, merged = simplify(nodes, names, available), []
         nodes = thread(nodes, names, merged)
         if not merged:
             return nodes
@@ -691,6 +698,11 @@ def lower(nodes, places, names, shared=False):
             room = op("sub", d, m)
             r = op("sub", op("add", m, l), op("mul", d, op("ge", l, room)))
             out += divide(n.out[0], hi, lo, d, r, names, line, shared)
+        elif n.op == "invoke" and n.attrs.get("writes"):
+            # The logical write summary from inline must invalidate physical words after lowering.
+            writes = {(transient, f"{places[family].name}+{f.offset}")
+                      for transient, family in n.attrs["writes"] for f in places[family].fields}
+            out.append(replace(n, attrs=n.attrs | {"writes": writes}))
         elif n.op == "note":
             slots = []
             for w in n.attrs["loads"]:

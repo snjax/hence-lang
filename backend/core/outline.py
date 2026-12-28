@@ -271,6 +271,14 @@ def extract(program, ps, name):
     columns = list(dict.fromkeys(tuple(p.numbers[k] for p in ps) for k in varying))
     param = {k: f"n{columns.index(tuple(p.numbers[k] for p in ps))}" for k in varying}
     outs = sorted({k for p in ps for k in p.outputs})
+    # An environment word costs one opcode in the caller and is constant across an internal jump.
+    # Keep the stack result for a value that would otherwise make a round trip through memory.
+    leaves = {n.out[0]: n for n in nodes if n.op in ir.ENV}
+    local = {k: leaves[form.made[k]] for k in outs if form.made[k] in leaves}
+    if len(local) < len(outs):
+        outs = [k for k in outs if k not in local]
+    else:
+        local = {}
     env = {x: f"p{i}'{name}" for i, x in enumerate(first.inputs)}
     count = [0]
     body = opt.rename(argued(nodes, {k: f"{v}'{name}" for k, v in param.items()}, count), env, opt.Names())
@@ -287,7 +295,8 @@ def extract(program, ps, name):
         if tuple(here.inputs) != p.inputs or tuple(here.numbers) != p.numbers or len(here.made) != len(form.made):
             raise ir.IRError(f"{name} would replace other statements than the ones that were compared")
         call = Node("invoke", tuple(here.made[k] for k in outs), (*p.inputs, *(c[i] for c in columns)), {"function": name}, line=target[p.at].line)
-        target[p.at:p.at+p.length] = [call]
+        cheap = [replace(n, out=(here.made[k],)) for k, n in local.items()]
+        target[p.at:p.at+p.length] = [*cheap, call]
     program.functions[name] = ir.Function(name, params, len(outs), body, nodes[0].line, shared=True)
 
 

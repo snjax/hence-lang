@@ -823,7 +823,23 @@ class Path:
             x = [self.op("or", self.op("shr", s, lo), self.op("shl", 256-s, hi)) for lo, hi in zip(x, x[1:])]
         return [*x, *[0]*k][:k]
 
+    def scaled_limit(self, op, a, b):
+        """Replace a wide product bound with a choice of exact, precomputed thresholds."""
+        cap = value(b)
+        if op not in ("le", "lt") or a.op != "mul" or cap is None or not 0 < cap <= MAX or self.width(a) == 1:
+            return None
+        for factor, amount in (a.args, a.args[::-1]):
+            if factor.op == "ite":
+                flag, x, y = factor.args
+                if value(x) and value(y):
+                    # For strict comparison use the greatest admissible product, even at a multiple.
+                    limit = cap - (op == "lt")
+                    return amount, ite(flag, lit(limit // value(x)), lit(limit // value(y)))
+        return None
+
     def test(self, op, a, b):
+        if scaled := self.scaled_limit(op, a, b):
+            op, (a, b) = "le", scaled
         # Of a power that may be huge only the part up to the other side matters.
         if a.op == "pow" and self.width(a) > 4 >= self.width(b):
             a = term("sat", a, lit(self.hi(b)))

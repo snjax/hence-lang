@@ -1,0 +1,7 @@
+// Same cap for two assets measured in different base units.
+contract Scale {
+  external view fits(amount: UInt, small: bool) {
+    let scale = if small then 10^12 else 1
+    return amount * scale <= 10^30
+  }
+}

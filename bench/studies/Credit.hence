@@ -1,0 +1,19 @@
+// Moving zero should keep the event without touching either account.
+contract Credit {
+  entity Account(owner: address) { credit: UInt }
+  state issued: UInt
+  invariant sum(Account.credit) == issued
+  event Moved(address, address, UInt)
+
+  constructor() {
+    issued = 10000
+    Account(caller).credit = 10000
+  }
+
+  external move(to: Account, amount: UInt) {
+    let from = Account(caller)
+    from.credit -= amount
+    to.credit += amount
+    emit Moved(from, to, amount)
+  }
+}

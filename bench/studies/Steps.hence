@@ -1,0 +1,27 @@
+// Two callers and two fields that fit in one slot.
+contract Steps {
+  state rate, minimum: UInt
+  invariant rate <= 10000 && minimum <= 10000
+
+  external set(r: UInt, m: UInt) {
+    require r <= 10000 && m <= 10000
+    rate = r
+    minimum = m
+  }
+
+  transition charge(amount: UInt) {
+    let first = amount * rate / 10000
+    let second = (amount - first) * rate / 10000
+    let third = (amount - first - second) * rate / 10000
+    return amount - first - second - third
+  }
+
+  external quote(amount: UInt) {
+    return charge(amount)
+  }
+
+  external accepted(amount: UInt) {
+    require amount >= minimum
+    return charge(amount)
+  }
+}

@@ -21,6 +21,9 @@ The first image is the measure. Other images may answer differently, for example
 way. Nothing stops then, and the report says which calls differ and in what. Prices are those of the receipts. This
 tool verifies nothing: for published numbers use bench/core_packages.py.
 
+With --detail and --out, each call's `accesses` gives the program counters of reads, writes and external calls
+in the outer frame, in execution order. Slot numbers are hex. Only SLOAD is marked cold or warm.
+
 The parts of a price, only for the frames of the contract itself:
   sload, sstore    reads and writes of the storage, cold access included
   hash, log, lock  KECCAK256, events, TLOAD and TSTORE
@@ -134,6 +137,25 @@ def after_address(op, stack):
     return "created" if op.startswith("CREATE") else None
 
 
+def accesses(steps):
+    """Keep internal jumps in the same trace. Never attribute a callee's slots to its caller."""
+    found = []
+    for i, step in enumerate(steps):
+        op = step["op"]
+        if step["depth"] != steps[0]["depth"]:
+            continue
+        if op in CALLS:
+            found.append(dict(pc=step["pc"], op=op))
+        elif op in ("SLOAD", "SSTORE", "TLOAD", "TSTORE") and step.get("stack"):
+            row = dict(pc=step["pc"], op=op, slot=hex(int(step["stack"][-1], 16)))
+            if op == "SLOAD" and i+1 < len(steps) and steps[i+1]["depth"] == step["depth"]:
+                cost = step["gas"] - steps[i+1]["gas"]
+                if cost in (100, 2100):
+                    row["cold"] = cost == 2100
+            found.append(row)
+    return found
+
+
 def unchanged(rpc, receipt, target, steps):
     """Classify successful top-level stores in the single-transaction blocks of the local benchmark.
 
@@ -183,7 +205,7 @@ def look(rpc, receipt, target, own, data, trace):
         return None, {}, {}
     steps = rpc.call("debug_traceTransaction", receipt["transactionHash"], {"disableMemory": True, "disableStorage": True})["structLogs"]
     parts, slots = split(steps, target, own, intrinsic(data), int(receipt["gasUsed"], 16))
-    extra = {"writes": unchanged(rpc, receipt, target, steps)} if trace == "writes" else {}
+    extra = {"writes": unchanged(rpc, receipt, target, steps), "accesses": accesses(steps)} if trace == "writes" else {}
     return parts, slots, extra
 
 

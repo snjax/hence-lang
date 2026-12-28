@@ -8,7 +8,7 @@ from multiprocessing import current_process, get_all_start_methods, get_context
 import os
 import threading
 
-from . import cfg, compact, evm, fixed, ir, layout, opt, upgrade
+from . import cfg, compact, evm, fixed, forward, ir, layout, opt, upgrade
 from .cfg import FAIL, RET
 from .evm import OPS, constant
 from .stack import Scheduler, Spill
@@ -39,6 +39,7 @@ class Options:
     adjoin: bool = False        # labels directly behind each other are one place
     byte_price: float = 0       # gas for a byte of code. Without it `runs` sets the price, for each method
     results: int = 2            # words that a repeated piece may hand back, up to 6
+    forward: bool = True        # pass a shared storage word across internal calls
 
     @property
     def weight(self):
@@ -501,15 +502,25 @@ def held(graph, lost):
     return out
 
 
-def compile_body(program, places, method, names, options, prefix, base, guard_value, frames, ways=None):
+def compile_body(program, places, method, names, options, prefix, base, guard_value, frames, ways=None, words=None):
     with ir.located(lambda: (method.name, getattr(method, "line", 0))):
-        return assembled(program, places, method, names, options, prefix, base, guard_value, frames, ways)
+        return assembled(program, places, method, names, options, prefix, base, guard_value, frames, ways, words)
 
 
-def assembled(program, places, method, names, options, prefix, base, guard_value, frames, ways):
-    nodes = opt.inline(program, method.body, names, shared=frames.keys())
+def assembled(program, places, method, names, options, prefix, base, guard_value, frames, ways, words):
+    given = words.get(prefix) if words and isinstance(method, ir.Function) else None
+    body = given.body if given else method.body
+    nodes = opt.inline(program, body, names, shared=frames.keys())
     nodes = opt.simplify(nodes, names)
-    nodes = opt.optimize(opt.lower(nodes, places, names, opt.EXACT in frames), names)
+    nodes = opt.lower(nodes, places, names, opt.EXACT in frames)
+    available = {}
+    if given:
+        base = (*base, names("word"))
+        method = replace(method, params=base[1:])
+        available[opt.Simplify.key(given.load, given.load.args)] = base[-1]
+    if words:
+        nodes = forward.rewrite(nodes, words, names)
+    nodes = opt.optimize(nodes, names, available)
     graph = cfg.build(program, method, nodes, names, guard_value, frames=frames)
     if options.void_returns:
         cfg.void_returns(program, graph)
@@ -670,23 +681,17 @@ def children(program):
     return sorted(set().union(*(created(b.body) for b in bodies)))
 
 
-def guards(n, flag):
-    """Whether a statement refuses the call without a reason unless this flag is set, and does nothing else."""
-    return (n.op == "if" and n.args == (flag,) and not n.out and [x.op for x in n.blocks[0]] == ["yield"]
-            and [(x.op, x.attrs) for x in n.blocks[1]] == [("revert", {})])
-
-
 def unlocked(program):
     """The question for the lock and all methods without it, if each of them asks it first and never looks at the answer
     again. Else nothing. Checks of the arguments may come before it: they refuse in the same way, so nobody sees the order."""
     out, first = {}, None
     for name, m in [*([("receive", program.receive)] if program.receive else []), *((m.signature, m) for m in program.methods)]:
         k = 0
-        while k < len(m.body) and (m.body[k].op in ir.PURE or guards(m.body[k], *m.body[k].args[:1] or (None,))):
+        while k < len(m.body) and (m.body[k].op in ir.PURE or opt.guard(m.body[k])):
             k += 1
         load, free, test = (*m.body[k:k+3], None, None, None)[:3]
         if not (test and load.op == "tload" and load.attrs["family"] == ir.LOCK and free.op == "iszero" and free.args == load.out
-                and guards(test, free.out[0])):
+                and opt.guard(test) and test.args == free.out):
             return None, None
         rest = m.body[:k]+m.body[k+3:]
         if not rest or {load.out[0], free.out[0]} & named(rest):
@@ -742,6 +747,7 @@ class Build:
         self.shared = (len(free) == len(program.methods) and not program.receive
                        and (2*len(free)-4)*216 > 10*options.runs)
         self.functions = functions(program)
+        self.words = forward.plan(program, self.places, self.functions) if options.forward else {}
         self.ways = {}
         self.closed, bare = unlocked(program) if options.failures else (False, None)
         # The method reached by falling through has consumed the selector.
@@ -759,14 +765,16 @@ class Build:
         else:
             f = self.program.functions[name]
         with part("function", name):
-            return compile_body(self.program, self.places, f, self.names, options, name, (RET, *f.params), False, frames, self.ways if options.outline else {})
+            return compile_body(self.program, self.places, f, self.names, options, name, (RET, *f.params),
+                                False, frames, self.ways if options.outline else {}, self.words)
 
     def method(self, name, frames, options):
         m = self.methods[name]
         base = () if name == "receive" or name in self.last else (SELECTOR,)
         with part(*(("receive", "") if name == "receive" else ("method", name))):
             return compile_body(self.program, self.places, m, self.names, options, name, base,
-                                name != "receive" and m.mutability != "payable" and not self.shared, frames, self.ways if options.outline else {})
+                                name != "receive" and m.mutability != "payable" and not self.shared, frames,
+                                self.ways if options.outline else {}, self.words)
 
     def link(self, routines, shares, weight):
         """The contract made of these routines. `weight` is the price of a byte."""

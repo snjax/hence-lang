@@ -1,0 +1,26 @@
+// Two callers and two fields that fit in one slot.
+contract Quote {
+  state rate, minimum: UInt
+  invariant rate <= 10000 && minimum <= 10000
+
+  external set(r: UInt, m: UInt) {
+    require r <= 10000 && m <= 10000
+    rate = r
+    minimum = m
+  }
+
+  transition charge(amount: UInt) {
+    require amount <= 10^30
+    let fee = amount * rate / 10000
+    return amount - fee
+  }
+
+  external quote(amount: UInt) {
+    return charge(amount)
+  }
+
+  external accepted(amount: UInt) {
+    require amount >= minimum
+    return charge(amount)
+  }
+}
