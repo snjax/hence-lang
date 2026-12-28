@@ -37,6 +37,9 @@ ROUNDED, SHORT = bytes.fromhex("1760011c600101"), bytes.fromhex("1760011c600001"
 
 # What the code does, the source, its method, the old bytes and the new ones.
 FAULTS = [
+    # Replace ADDMOD by MULMOD in the radix or in the remainder of the complete dividend.
+    ("a wrong radix", "Quot", "round(uint256,uint256,uint256)", "60015f1908", "60015f1909"),
+    ("a wrong wide remainder", "Quot", "round(uint256,uint256,uint256)", "6044359108", "6044359109"),
     # PUSH1 231 SHL puts the last 25 bits of the high word above the lower word.
     ("a high word in the wrong place", "GrownPart", "part(uint256,uint256,uint256,uint256)", "60e71b", "60e61b"),
     # DUP1 TIMESTAMP SUB SWAP2 LT, after TIMESTAMP and the start, asks whether now is earlier than the start.
@@ -48,8 +51,8 @@ FAULTS = [
      "5f52811060c4", "5f52811160c4"),
     # PUSH1 1 DUP2 ADD SWAP1 DUP2 LT: the second word of the divisor, a field plus one.
     ("a lost carry in a divisor from a field", "StockPlusOne", "share(uint256)", "600181019081105f19", "600181019081115f19"),
-    # PUSH1 100 DUP5 MUL SWAP10: what a round subtracts is the estimate times both factors of the divisor.
-    ("a wrong factor of the divisor in a round", "ShareLessFee", "paidOut(uint256,uint256,uint256)", "11606484029903", "11606384029903"),
+    # PUSH1 100 DUP10 MUL SWAP7: what a round subtracts is the estimate times both factors of the divisor.
+    ("a wrong factor of the divisor in a round", "ShareLessFee", "paidOut(uint256,uint256,uint256)", "11606489029603", "11606389029603"),
     # SHL PUSH2 257 SWAP1 SWAP2 SUB: the upper word of the start value, which only products from 2^510 on have.
     ("a start above one word at the wrong bit", "WideRoot", "root(uint256,uint256)", "1b610101909103", "1b610100909103"),
     # ADD SWAP5 SUB SWAP1 DUP5 LT ADD: the carry of the sum in the divisor.
@@ -57,8 +60,8 @@ FAULTS = [
     ("rounded up although the division is exact", "Band", "grow(uint256)", "611387046001019111", "611388046001019111"),
     # MUL SWAP1 SWAP5 GT compares the two fractions by their products.
     ("two fractions compared the wrong way round", "PoolExit", "seed(uint256,uint256)", "02909411836710", "02909410836710"),
-    # DUP4 LT DUP10 MUL: the carry of the sum times the weight.
-    ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "83108902", "83118902"),
+    # DUP3 LT DUP2 MUL: the carry of the sum times the weight.
+    ("a carry where there is none", "SharePaid", "due(uint256,uint256,uint256,uint256,uint256)", "82108102", "82118102"),
     # PUSH1 1 ADD and PUSH1 3 DUP2 MUL, before the value moves to its bits: the stored values still satisfy every invariant.
     ("a value above the least one", "LeastField", "put(uint256)", "60010190600d1b", "60020190600d1b"),
     # Zero instead of three: below the other value in the slot the reader has to see that the wrong one fits.
@@ -76,6 +79,8 @@ FAULTS = [
 def faults(tmp, name):
     """One package of the source, altered in every way that the list has for it."""
     source, folder = ROOT / f"tests/core/small/{name}.hence", Path(tmp) / name
+    if name == "Quot":
+        source = ROOT / "bench/studies/Quot.hence"
     accept(DRIVER, "build", source, folder, *FAST)
     code, creation = (read_hex(folder / f"{k}.hex") for k in ("runtime", "creation"))
     for i, (what, method, old, new) in enumerate((w, *rest) for w, n, *rest in FAULTS if n == name):

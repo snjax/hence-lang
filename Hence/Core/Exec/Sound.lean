@@ -1153,7 +1153,8 @@ theorem special_sound (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ)
     rfl
   · exact word (by decide) (W.sdiv_den (W.den_lt wf _) (W.den_lt wf _)).symm (pure_further op' (by rw [stk]; rfl))
   · exact word (by decide) (W.smod_den (W.den_lt wf _) (W.den_lt wf _)).symm (pure_further op' (by rw [stk]; rfl))
-  · exact word (by decide) (W.addmod_den (W.den_lt wf _)).symm (pure_further op' (by rw [stk]; rfl))
+  · refine word (v := if _ = 0 then 0 else (_ + _) % _) (by decide) (by rw [W.den]) ?_
+    unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · refine word (v := if _ = 0 then 0 else (_ * _) % _) (by decide) (by rw [W.den]) ?_
     unfold EVM.step; dsimp only; rw [op',stk] <;> rfl
   · exact power_sound h wf path op st

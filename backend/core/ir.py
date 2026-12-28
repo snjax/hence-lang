@@ -10,7 +10,7 @@ import re
 
 from .evm import MAX, WORD, keccak, selector, topic
 
-PURE = {"add": 2, "sub": 2, "mul": 2, "div": 2, "mod": 2, "mulmod": 3, "mulhi": 2, "divwide": 3, "muldiv": 3,
+PURE = {"add": 2, "sub": 2, "mul": 2, "div": 2, "mod": 2, "addmod": 3, "mulmod": 3, "mulhi": 2, "divwide": 3, "muldiv": 3,
         "lt": 2, "gt": 2, "le": 2, "ge": 2, "eq": 2, "ne": 2, "iszero": 1, "slt": 2, "sgt": 2,
         "and": 2, "or": 2, "xor": 2, "not": 1, "shl": 2, "shr": 2, "byte": 2, "copy": 1}
 ENV = {"caller": 0, "callvalue": 0, "self": 0, "timestamp": 0}

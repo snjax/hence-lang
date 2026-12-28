@@ -1222,6 +1222,19 @@ def stays? (e : Expr) : M (Option Simp.Result) := do
   let some le ← proveLe v u | return none
   return ← done v (C ``sub_sub #[u,v,le])
 
+/-- Reassemble the remainder of a two-word dividend. ADDMOD takes its
+low word directly, including when the sum overflows the word size. -/
+theorem remainderWords (n w d : Nat) :
+    (n/w*(w%d)%d + n%w)%d = n%d := by
+  rw [Nat.mul_mod_mod,Nat.mod_add_mod,Nat.mul_comm (n/w),Nat.div_add_mod]
+
+private def remainderWords? (sum d : Expr) : Option (Expr × Expr) := do
+  let (a,b) ← bin? sum ``HAdd.hAdd
+  let (n,w) ← bin? b ``HMod.hMod
+  let (high,m) ← bin? a ``HMod.hMod
+  guard (d == m && high == mkNatMul (mkNatDiv n w) (mkNatMod w d))
+  return (mkNatMod n d,C ``remainderWords #[n,w,d])
+
 /-- One rewriting step at the root of a term whose parts are already normal. -/
 def step (e : Expr) : M (Option Simp.Result) := do
   if e.hasLooseBVars then return none
@@ -1279,6 +1292,7 @@ def step (e : Expr) : M (Option Simp.Result) := do
     if let some (u,v) := rel? p ``LT.lt then return ← carryOf e u v
     return none
   if let some (x,m) := bin? e ``HMod.hMod then
+    if let some (r,pf) := remainderWords? x m then return ← done r pf
     let some N := lit? m | do
       if let some p ← proveLeCheap (mkNatAdd x (L 1)) m then return ← done x (C ``Nat.mod_eq_of_lt #[x,m,p])
       if let some r ← digit? x m (rest := true) then return some r

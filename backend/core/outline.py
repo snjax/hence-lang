@@ -226,6 +226,7 @@ def gain(ps, size, count, price, results=OUTPUTS):
 
 def ranked(program, price, barred=(), results=OUTPUTS, once=False):
     count, out = calls(program), []
+    bodies_ = bodies(program)
     for key, group in pieces(program, barred, once).items():
         if len(group) < 2:
             continue
@@ -235,6 +236,15 @@ def ranked(program, price, barred=(), results=OUTPUTS, once=False):
         for ps in [group, *(g for g in exact.values() if 2 <= len(g) < len(group))]:
             free = apart([p for p, _ in ps])
             if len(free) > 1 and (g := gain(free, ps[0][1], count, price, results)):
+                # A large instruction in both arms of a choice pays for one jump at
+                # run time. Keep it for Look, which prices the simplified branches,
+                # even if counting every arm ruled it out in this first estimate.
+                first = free[0]
+                if first.length == 1 and g[1]*price > 0 and any(p.where[1] for p in free):
+                    w, path = first.where
+                    n = block(bodies_[w], path)[first.at]
+                    if n.op in ("muldiv", "divwide"):
+                        g = (max(g[0], g[1]*price - ENTER - MOVE*(g[2]+g[3])), *g[1:])
                 out.append((g, free, (key, None if ps is group else ps[0][0].numbers)))
     return sorted(out, key=lambda x: -x[0][0])
 

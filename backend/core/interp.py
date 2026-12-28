@@ -61,6 +61,7 @@ def arithmetic(op, a):
         case "mul": return x*y % WORD
         case "div": return x//y if y else 0
         case "mod": return x % y if y else 0
+        case "addmod": return (x+y) % z if z else 0
         case "mulmod": return x*y % z if z else 0
         case "mulhi": return x*y >> 256
         case "divwide":

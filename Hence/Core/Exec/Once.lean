@@ -43,6 +43,7 @@ def W.put (ws : List W) : W → W
   | .var i => pick ws i
   | .un o a => .un o (a.put ws)
   | .bin o a b => .bin o (a.put ws) (b.put ws)
+  | .addmod a b m => .addmod (a.put ws) (b.put ws) (m.put ws)
   | .mulmod a b m => .mulmod (a.put ws) (b.put ws) (m.put ws)
   | .ite c a b => .ite (c.put ws) (a.put ws) (b.put ws)
   | .bal e => .bal (purse ws e)
@@ -140,7 +141,7 @@ theorem W.put_both (t : W) : (t.put ws).den σ = t.den (σ.put ws) ∧ (t.put ws
   | un _ _ ih | sel _ _ ih | tsel _ _ ih | hash _ ih | codeSize _ _ ih =>
     constructor <;> simp only [W.put,W.den,W.bytes,ih.1,ih.2,Val.put_store,Val.put_tstore,Val.put_codeSize]
   | bin _ _ _ ha hb => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1]
-  | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1,hm.1]
+  | addmod _ _ _ ha hb hm | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm => constructor <;> simp only [W.put,W.den,W.bytes,ha.1,hb.1,hm.1]
   | fetch b _ ih =>
     exact ⟨by simp only [W.put,W.den,ih.1,b.put_buf],by rw [W.put,W.bytes,W.bytes] <;> (intros; contradiction)⟩
 
@@ -240,7 +241,7 @@ def W.guess : W → W → Guess
   | .var i, w => learn i w
   | .un o a, .un p b => do guard (o = p); a.guess b
   | .bin o a b, .bin p c d => do guard (o = p); a.guess c; b.guess d
-  | .mulmod a b m, .mulmod c d n | .ite a b m, .ite c d n => do a.guess c; b.guess d; m.guess n
+  | .addmod a b m, .addmod c d n | .mulmod a b m, .mulmod c d n | .ite a b m, .ite c d n => do a.guess c; b.guess d; m.guess n
   | .sel e k, .sel f l | .tsel e k, .tsel f l => do number e f; k.guess l
   | .bal 0, .bal 0 => pure ()
   | .codeSize 0 k, .codeSize 0 l => k.guess l

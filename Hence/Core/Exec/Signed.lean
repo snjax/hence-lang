@@ -1,6 +1,6 @@
 import Hence.Core.Exec.Term
 
-/-! Arithmetic that has no term of its own: signed division, sign extension and the remainder of a sum. Each is
+/-! Arithmetic that has no term of its own: signed division, signed remainder and sign extension. Each is
 written with the terms that the prover knows, so nothing behind the executor has to learn it. -/
 namespace Hence.Core.Exec
 open EVM
@@ -26,13 +26,6 @@ def W.smod (x y : W) : W :=
 
 def W.sar (k x : W) : W :=
   .choose x.sign (.mkUn .not (.mkBin .shr k (.mkUn .not x))) (.mkBin .shr k x)
-
-/-- The sum of two remainders is less than twice the modulus, but it need not fit into a word. -/
-def W.addmod (x y m : W) : W :=
-  let a := .mkBin .mod x m
-  let b := .mkBin .mod y m
-  let c := .mkBin .sub m b
-  .choose (.mkBin .lt a c) (.mkBin .add a b) (.mkBin .sub a c)
 
 def W.extend (k : Nat) (x : W) : W :=
   if k < 31 then
@@ -134,44 +127,6 @@ theorem W.smod_den {x y : W} (hx : x.den ρ < modulus) (hy : y.den ρ < modulus)
   · rw [signedWord_high s hx,signedWord_high t hy,Int.neg_tmod,Int.tmod_neg,← Int.ofNat_tmod,
       ofSigned_neg (small _ _ (by omega))]
     simp [s,t,Bin.eval,nz]
-
-theorem W.addmod_den {x y m : W} (hm : m.den ρ < modulus) :
-    (x.addmod y m).den ρ = if m.den ρ = 0 then 0 else (x.den ρ + y.den ρ) % m.den ρ := by
-  simp only [addmod,choose_den,mkBin_den]
-  generalize x.den ρ = a
-  generalize y.den ρ = b
-  generalize m.den ρ = n at hm
-  by_cases zero : n = 0
-  · subst zero; simp [Bin.eval,flag]
-  have pos : 0 < n := by omega
-  have la := Nat.mod_lt a pos
-  have lb := Nat.mod_lt b pos
-  simp only [Bin.eval,flag,zero,↓reduceIte]
-  rw [show (a+b)%n = (a%n+b%n)%n from Nat.add_mod ..]
-  generalize a % n = u at la ⊢
-  generalize b % n = v at lb ⊢
-  have c : (n+modulus-v)%modulus = if v = 0 then n else n-v := by
-    rw [show n+modulus-v = n-v+modulus by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
-    split <;> omega
-  rw [c]
-  have total : (u+v)%n = if u+v < n then u+v else u+v-n := by
-    split
-    · next h => exact Nat.mod_eq_of_lt h
-    · next h => rw [Nat.mod_eq_sub_mod (by omega),Nat.mod_eq_of_lt (by omega)]
-  rw [total]
-  by_cases vz : v = 0
-  · subst vz
-    simp only [Nat.add_zero,↓reduceIte,la]
-    simp [Nat.mod_eq_of_lt (Nat.lt_trans la hm)]
-  · simp only [vz,↓reduceIte]
-    by_cases h : u < n-v
-    · have : u+v < n := by omega
-      simp only [h,this,↓reduceIte]
-      simp only [Nat.one_ne_zero,↓reduceIte]
-      exact Nat.mod_eq_of_lt (by omega)
-    · have : ¬u+v < n := by omega
-      simp only [h,this,↓reduceIte]
-      rw [show u+modulus-(n-v) = u+v-n+modulus by omega,Nat.add_mod_right,Nat.mod_eq_of_lt (by omega)]
 
 omit H in
 theorem not_shift {x : Nat} (k : Nat) (h : x < modulus) :

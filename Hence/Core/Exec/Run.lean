@@ -12,7 +12,7 @@ open EVM World World.Execution
 def W.weight : W → Nat
   | .un _ a | .hash a => a.weight+1
   | .bin _ a b | .cons a b => a.weight+b.weight+1
-  | .mulmod a b c | .ite a b c => a.weight+b.weight+c.weight+1
+  | .addmod a b c | .mulmod a b c | .ite a b c => a.weight+b.weight+c.weight+1
   | .sel _ k | .tsel _ k | .fetch _ k | .codeSize _ k => k.weight+1
   | _ => 0
 
@@ -24,7 +24,7 @@ is read like one in the storage, so that a proof does not depend on where it is.
 itself reads its arguments from its code, and these are no such fields. A number less a comparison with it gets
 a name too, the end of a root without a loop: in a sum its operations could no longer be told from those of the sum. -/
 def W.heavy (c : Code) : W → Bool
-  | .bin .mul .. | .bin .div .. | .bin .mod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
+  | .bin .mul .. | .bin .div .. | .bin .mod .. | .addmod .. | .mulmod .. | .ite .. | .sel .. | .tsel .. => true
   | .word .code k => !c.clear k 32
   | .fetch .code _ => !c.holes.isEmpty
   | t@(.bin .sub a (.bin .lt _ b)) | t@(.bin .sub a (.bin .gt b _)) => a = b || 24 ≤ t.weight
@@ -66,7 +66,7 @@ def W.resolve (path : List Fact) (t : W) : W :=
     match (a.range path 8).sign, (b.range path 8).sign with
     | some p, some q => if p = q then .mkBin .lt a b else .lit (if p then 1 else 0)
     | _, _ => t
-  | .bin .. | .un .. | .mulmod .. => let t := (((t.cancel.jumpless path).unmask path).neutral).rest path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
+  | .bin .. | .un .. | .addmod .. | .mulmod .. => let t := (((t.cancel.jumpless path).unmask path).neutral).rest path; let r := t.range path 8; if r.1 = r.2 then .lit r.1 else t
   | _ => t
 
 def Sym.settle (s : Sym) : Sym :=
@@ -373,7 +373,7 @@ theorem W.resolve_den (wf : ρ.WF) (path : s.holds ρ) (t : W) :
     split
     · next ha hb => rw [signed a b ha hb,W.den]; rfl
     · rfl
-  iterate 3 exact (fixed _).trans ((W.rest_den wf path _).trans ((W.neutral_den wf _).trans ((W.unmask_den wf path _).trans ((W.jumpless_den wf path _).trans (W.cancel_den wf _)))))
+  iterate 4 exact (fixed _).trans ((W.rest_den wf path _).trans ((W.neutral_den wf _).trans ((W.unmask_den wf path _).trans ((W.jumpless_den wf path _).trans (W.cancel_den wf _)))))
   · rfl
 
 theorem At.settle (h : At ρ s p) (wf : ρ.WF) (path : s.holds ρ) : At ρ s.settle p := by

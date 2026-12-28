@@ -1,0 +1,6 @@
+contract Quot {
+  external round(a: UInt, b: UInt, d: UInt) {
+    require 0 < d && b <= d
+    return (a * b + d - 1) / d
+  }
+}

@@ -62,7 +62,7 @@ def W.parts : W → List W
   | .bin .eq a b =>
     (if a.hashes || b.hashes || a.tagged || b.tagged then [.bin .eq a b] else []) ++ a.parts ++ b.parts
   | .bin _ a b | .cons a b => a.parts ++ b.parts
-  | .mulmod a b m | .ite a b m => a.parts ++ b.parts ++ m.parts
+  | .addmod a b m | .mulmod a b m | .ite a b m => a.parts ++ b.parts ++ m.parts
   | .fetch .code a => .fetch .code a :: a.parts
   | .fetch _ a => a.parts
   | .sel e k => .sel e k :: k.parts
@@ -117,7 +117,7 @@ def W.sources : W → List W
   | .var i => [.var i]
   | .un _ a | .fetch _ a | .hash a => a.sources
   | .bin _ a b | .cons a b => a.sources ++ b.sources
-  | .mulmod a b m | .ite a b m => a.sources ++ b.sources ++ m.sources
+  | .addmod a b m | .mulmod a b m | .ite a b m => a.sources ++ b.sources ++ m.sources
   | _ => []
 
 /-- What is zero if a word is zero that joins several tests. A long test has a name, and the parts lie behind it. -/
@@ -344,6 +344,7 @@ def W.masking (cells : W → Option Slices) (led : List Nat) : W → List W
   | .un op a => a.masking cells led
   | .bin o a b => (if (W.bin o a b).masks cells led then [.bin o a b] else []) ++ a.masking cells led ++ b.masking cells led
   | .cons a b => a.masking cells led ++ b.masking cells led
+  | .addmod a b m => a.masking cells led ++ b.masking cells led ++ m.masking cells led
   | .mulmod a b m => a.masking cells led ++ b.masking cells led ++ m.masking cells led
   | .ite c a b => (if (W.ite c a b).masks cells led then [.ite c a b] else []) ++ c.masking cells led ++ a.masking cells led ++ b.masking cells led
   | .fetch _ a | .tsel _ a | .hash a | .codeSize _ a => a.masking cells led

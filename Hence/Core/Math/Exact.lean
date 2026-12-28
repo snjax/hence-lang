@@ -218,6 +218,15 @@ theorem left_word {z s : Nat} (hq : q = l/d) (hz : z = d*q%modulus) (hs : s = (l
   simp only [modulus,Nat.reducePow] at *
   omega
 
+/-- ADDMOD combines the low word with the high word's residue without wrapping the sum. -/
+theorem remainderSum {z m : Nat}
+    (hz : z = if d = 0 then 0 else modulus%d)
+    (hm : m = if d = 0 then 0 else h*z%d)
+    (hq : q = if d = 0 then 0 else (m+l)%d) (pos : 0 < d) :
+    q = (modulus*h+l)%d := by
+  rw [ite_eq_right (Nat.ne_of_gt pos)] at hz hm hq
+  rw [hq,hm,hz,Nat.mul_mod_mod,Nat.mod_add_mod,Nat.mul_comm h]
+
 /-- The remainder through `2^256 % d`, for machines without a double-word dividend. -/
 theorem remainder {x a z m k s c' c p : Nat}
     (hx : x = if d = 0 then 0 else (modulus-1)%d) (ha : a = (x+1)%modulus)

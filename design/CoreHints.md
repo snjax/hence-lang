@@ -26,7 +26,7 @@ method draw(address grantor, uint256 amount) returns (bool) {
 
 | Group | Operations |
 |---|---|
-| Arithmetic | `add sub mul div mod mulmod`, `mulhi a b` for the high word of a product, `muldiv a b d` and `divwide hi lo d` for a quotient known to fit |
+| Arithmetic | `add sub mul div mod addmod mulmod`, `mulhi a b` for the high word of a product, `muldiv a b d` and `divwide hi lo d` for a quotient known to fit |
 | Comparison, bits | `lt gt le ge eq ne iszero slt sgt and or xor not shl shr byte` |
 | Environment | `caller callvalue self timestamp selfbalance balance extcodesize` |
 | Storage | `sload F[k…].field`, `sstore F[k…].field v`, and `tload`, `tstore` for transient families. Keys are logical. The IR never contains a slot |

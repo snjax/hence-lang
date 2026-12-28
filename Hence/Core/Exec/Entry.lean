@@ -85,7 +85,7 @@ def W.looks : W → Bool
   | .codeSize .. => true
   | .un _ a | .hash a | .fetch _ a | .sel _ a | .tsel _ a => a.looks
   | .bin _ a b | .cons a b => a.looks || b.looks
-  | .mulmod a b c | .ite a b c => a.looks || b.looks || c.looks
+  | .addmod a b c | .mulmod a b c | .ite a b c => a.looks || b.looks || c.looks
   | _ => false
 
 /-- The path knows something about the length of the code of an account. -/

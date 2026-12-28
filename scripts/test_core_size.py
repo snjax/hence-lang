@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.core import cfg, codegen, deadlines, evm, forward, ir, layout, nat, opt, outline as pieces
+from backend.core import cfg, codegen, deadlines, evm, forward, ir, layout, nat, opt, outline as pieces, stack
 from backend.core.identity import identity
 from backend.core.outline import share as outline
 
@@ -27,6 +27,25 @@ def fixture(literal=1, extra=False):
                 ir.Node("return", args=(out, test) if extra else (out,))]
         return ir.Method(prefix, (("uint256", arg),), ("uint256",)*(2 if extra else 1), body=body)
     return ir.Program("Branches", methods=[method("a", 1), method("b", literal)])
+
+
+class StackArguments(unittest.TestCase):
+    def test_long_call(self):
+        # A shared routine with repeated arguments and two cheap constants.
+        frame = (0, 5, 9, 7, 8, 1, 3, 6)
+        args = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 5, 4)
+        loads = (None, None, 14.4, None, 5.16, None, None, None, None, None)
+        _, moves = stack.arrange(frame, args, (False,)*10, loads, 1.08)
+        words = list(frame)
+        for op, i in moves:
+            if op == "dup":
+                self.assertTrue(1 <= i <= 16)
+                words.insert(0, words[i-1])
+            else:
+                self.assertEqual(op, "load")
+                self.assertIsNotNone(loads[i])
+                words.insert(0, i)
+        self.assertEqual(tuple(words), args + frame)
 
 
 class Failures(unittest.TestCase):
@@ -89,6 +108,23 @@ class Conditional(unittest.TestCase):
         out = codegen.compile(p)
         self.assertEqual(len(out.hints["functions"]), 1)
         self.assertLess(len(out.runtime), len(codegen.compile(p, codegen.Options(outline=False)).runtime))
+
+    def test_wide_arms(self):
+        # Three copies are cheap enough to share when only one runs.
+        def arm(name, a, b):
+            return [ir.Node("muldiv", (name,), (a, b, "d")), ir.Node("yield", args=(name,))]
+        inner = ir.Node("if", ("t",), ("y",), blocks=(arm("u", "a", "b"), arm("v", "b", "c")))
+        outer = ir.Node("if", ("r",), ("x",), blocks=(arm("w", "a", "c"), [inner, ir.Node("yield", args=("t",))]))
+        method = ir.Method("price", tuple(("uint256", x) for x in "abcdxy"), ("uint256",),
+                           body=[outer, ir.Node("return", args=("r",))])
+        p = ir.Program("Branches", methods=[method])
+        ir.validate(p)
+        q = outline(p, 3)
+        self.assertEqual(len(q.functions), 1)
+        self.assertEqual(sum(n.op == "invoke" for _, nodes in pieces.blocks(q.methods[0].body) for n in nodes), 3)
+        self.assertFalse(outline(p, 1).functions)
+        self.assertFalse(outline(p, 3, results=0).functions)
+        self.assertFalse(outline(p, 3, barred=set(pieces.bodies(p))).functions)
 
     def test_boundaries(self):
         varied = outline(fixture(literal=2), 1.08)

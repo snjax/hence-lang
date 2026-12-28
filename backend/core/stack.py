@@ -80,6 +80,11 @@ def arrange(pattern, goal, keep, loads, weight):
         for d in range(1, min(len(s), DEEP+1)):
             if s[d] != s[0] and (d <= n or s[d] >= 0):
                 offer((s[d],)+s[1:d]+(s[0],)+s[d+1:], 3+weight, ("swap", d))
+    # Long calls can exhaust the search even when DUP and reload suffice.
+    # Build a fresh argument list above the untouched frame before spilling.
+    if n > 3 and all(not k or i in start for i, k in enumerate(keep)):
+        prices = tuple((i, p) for i, p in enumerate(loads) if p is not None)
+        return reshape(start, goal + start, prices, weight)
     return None
 
 

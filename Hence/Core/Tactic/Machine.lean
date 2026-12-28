@@ -198,10 +198,14 @@ private def matchOne (code : Code) (rule : Name) (e : Expr) : MetaM (Option Foun
 def findSequences (code : Code) (e : Expr) : MetaM (Array Found) := do
   let mut out := #[]
   for t in subterms e do
-    if (bin? t ``HMod.hMod).any (fun (_,m) => lit? m == some EVM.modulus) then
+    let rules := if (bin? t ``HMod.hMod).any (fun (_,m) => lit? m == some EVM.modulus) then sequences
+      else if t.isAppOfArity ``ite 5 && (bin? (t.getArg! 4) ``HMod.hMod).any
+          (fun (x,_) => (bin? x ``HAdd.hAdd).isSome) then [``Math.Exact.remainderSum]
+      else []
+    unless rules.isEmpty do
       let s ← saveState
       let mut hit := false
-      for r in sequences do
+      for r in rules do
         unless hit do
           if let some f ← matchOne code r t then
             out := out.push f

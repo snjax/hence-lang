@@ -28,7 +28,7 @@ from .term import MAX, WORD, op
 sys.setrecursionlimit(40000)
 
 # What our own backend never emits: name -> (byte, takes, gives, gas)
-MORE = {"sdiv": (0x05, 2, 1, 5), "smod": (0x07, 2, 1, 5), "addmod": (0x08, 3, 1, 8), "exp": (0x0a, 2, 1, 10), "signextend": (0x0b, 2, 1, 5),
+MORE = {"sdiv": (0x05, 2, 1, 5), "smod": (0x07, 2, 1, 5), "exp": (0x0a, 2, 1, 10), "signextend": (0x0b, 2, 1, 5),
         "sar": (0x1d, 2, 1, 3), "origin": (0x32, 0, 1, 2), "gasprice": (0x3a, 0, 1, 2), "extcodecopy": (0x3c, 4, 0, 2600),
         "extcodehash": (0x3f, 1, 1, 2600), "blockhash": (0x40, 1, 1, 20), "coinbase": (0x41, 0, 1, 2), "number": (0x43, 0, 1, 2),
         "prevrandao": (0x44, 0, 1, 2), "gaslimit": (0x45, 0, 1, 2), "chainid": (0x46, 0, 1, 2), "basefee": (0x48, 0, 1, 2),

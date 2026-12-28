@@ -40,6 +40,7 @@ inductive W where
   | fetch (b : Buf) (at_ : W)
   | un (op : Un) (a : W)
   | bin (op : Bin) (a b : W)
+  | addmod (a b m : W)
   | mulmod (a b m : W)
   | ite (c a b : W)
   /-- Persistent and transient storage of the owner, before any write that
@@ -123,6 +124,7 @@ def W.den (ρ : Val) : W → Nat
   | .fetch b k => read 32 ((ρ.buf b).drop (k.den ρ))
   | .un op a => op.eval (a.den ρ)
   | .bin op a b => op.eval (a.den ρ) (b.den ρ)
+  | .addmod a b m => if m.den ρ = 0 then 0 else (a.den ρ + b.den ρ) % m.den ρ
   | .mulmod a b m => if m.den ρ = 0 then 0 else (a.den ρ * b.den ρ) % m.den ρ
   | .ite c a b => if c.den ρ = 0 then b.den ρ else a.den ρ
   | .sel e k => ρ.store e (k.den ρ)
@@ -207,7 +209,7 @@ theorem W.den_lt {ρ : Val} (h : ρ.WF) (t : W) : t.den ρ < modulus := by
   | word | fetch => rw [den]; exact read_lt 32 _
   | un => rw [den]; exact Un.eval_lt _ _
   | bin _ _ _ ha hb => rw [den]; exact Bin.eval_lt _ ha hb
-  | mulmod a b m _ _ hm =>
+  | addmod a b m _ _ hm | mulmod a b m _ _ hm =>
     rw [den]
     split
     · decide
@@ -310,6 +312,7 @@ def W.within (n : Nat) : W → Bool
   | .fetch b a => b.within n && a.within n
   | .un _ a => a.within n
   | .bin _ a b => a.within n && b.within n
+  | .addmod a b m => a.within n && b.within n && m.within n
   | .mulmod a b m => a.within n && b.within n && m.within n
   | .ite c a b => c.within n && a.within n && b.within n
   | .sel e k | .tsel e k | .codeSize e k => e < n && k.within n
@@ -374,7 +377,7 @@ theorem Agree.both {n : Nat} {ρ σ : Val} (h : Agree n ρ σ) (t : W) (ok : t.w
   | bin _ _ _ ha hb =>
     simp only [W.within,Bool.and_eq_true] at ok
     simp only [W.den,W.bytes,(ha ok.1).1,(hb ok.2).1,and_self]
-  | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm =>
+  | addmod _ _ _ ha hb hm | mulmod _ _ _ ha hb hm | ite _ _ _ ha hb hm =>
     simp only [W.within,Bool.and_eq_true] at ok
     simp only [W.den,W.bytes,(ha ok.1.1).1,(hb ok.1.2).1,(hm ok.2).1,and_self]
   | sel e _ ih | tsel e _ ih | codeSize e _ ih =>

@@ -108,6 +108,7 @@ def W.shape (path : List Fact) (go : W → Range) : W → Range
   | .size b => b.range
   | .un op a => op.range (go a)
   | .bin op a b => op.range (go a) (go b)
+  | .addmod _ _ m => (0,(go m).2-1)
   | .mulmod a b m => if (go a).2 = 0 ∨ (go b).2 = 0 then (0,0) else (0,(go m).2-1)
   | .ite c a b => let r := go c; if r.2 = 0 then go b else if r.1 ≠ 0 then go a else (go a).join (go b)
   | .var i => match named path i with
@@ -504,6 +505,12 @@ theorem W.range_has (wf : ρ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.h
       | _ => exact all
     · rw [W.den]; exact Un.range_has _ (ih _)
     · rw [W.den]; exact Bin.range_has _ (ih _) (ih _) (W.den_lt wf _) (W.den_lt wf _)
+    · next _ _ m =>
+      rw [W.den]
+      refine ⟨Nat.zero_le _,?_⟩
+      split
+      · exact Nat.zero_le _
+      · next pos => exact Nat.le_trans (Nat.le_sub_one_of_lt (Nat.mod_lt _ (Nat.pos_of_ne_zero pos))) (Nat.sub_le_sub_right (ih m).2 1)
     · next a b m =>
       rw [W.den]
       have ha := (ih a).2

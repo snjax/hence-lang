@@ -93,6 +93,18 @@ def select():
     replay("Select", cases)
 
 
+def quot():
+    """Both the product and the rounding increment can carry into the high word."""
+    last = 2**256 - 1
+    cases = []
+    for a in (0, 1, 2**128, 2**255, last - 1, last):
+        for d in (0, 1, 2, 3, last // 2, last - 1, last):
+            for b in (0, 1, d // 2, max(0, d-1), d, last):
+                answer = (a*b + d - 1) // d if d and b <= d else None
+                cases.append((b"round(uint256,uint256,uint256)", f"{a:064x}{b:064x}{d:064x}", answer))
+    replay("Quot", cases)
+
+
 def times():
     """The deadline and the value before it fit even when their ABI encoding fills a word."""
     escape = 2**65-1
@@ -116,3 +128,4 @@ if __name__ == "__main__":
     scale()
     select()
     times()
+    quot()

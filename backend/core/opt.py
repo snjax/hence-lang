@@ -696,11 +696,9 @@ def lower(nodes, places, names, shared=False):
             out += muldiv(n, names, shared)
         elif n.op == "divwide":
             hi, lo, d = n.args
-            # 2^256 mod d, then the remainder without ADDMOD.
-            radix = op("mod", op("add", op("mod", MAX, d), 1), d)
-            m, l = op("mulmod", hi, radix, d), op("mod", lo, d)
-            room = op("sub", d, m)
-            r = op("sub", op("add", m, l), op("mul", d, op("ge", l, room)))
+            # ADDMOD keeps the carry both for 2^256 and for the final sum.
+            radix = op("addmod", MAX, 1, d)
+            r = op("addmod", op("mulmod", hi, radix, d), lo, d)
             out += divide(n.out[0], hi, lo, d, r, names, line, shared)
         elif n.op == "invoke" and n.attrs.get("writes"):
             # The logical write summary from inline must invalidate physical words after lowering.

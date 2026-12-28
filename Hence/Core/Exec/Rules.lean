@@ -670,6 +670,8 @@ theorem ite_congr' {α : Type} {p q : Prop} [Decidable p] [Decidable q] (h : p �
 @[core_word] theorem shl_value : (W.bin .shl a b).den σ =
     if a.den σ < 256 then (b.den σ <<< a.den σ) % modulus else 0 := rfl
 @[core_word] theorem not_value : (W.un .not a).den σ = modulus - 1 - a.den σ := rfl
+@[core_word] theorem addmod_value (c : W) : (W.addmod a b c).den σ =
+    if c.den σ = 0 then 0 else (a.den σ + b.den σ) % c.den σ := by rw [W.den]
 @[core_word] theorem mulmod_value (c : W) : (W.mulmod a b c).den σ =
     if c.den σ = 0 then 0 else (a.den σ * b.den σ) % c.den σ := by rw [W.den]
 omit H in
