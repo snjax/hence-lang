@@ -33,10 +33,10 @@ class Options:
     outline: bool = True        # share repeated expressions and blocks
     identity: bool = True       # skip updates that simplify to an empty block for a zero argument
     aliases: bool = True        # equal ends of a call stand once, without a jump
-    void_returns: bool = False  # functions without a result hand nothing back
-    order_calls: bool = False   # functions take their arguments in the order in which most callers have them
+    void_returns: bool = True   # functions without a result hand nothing back
+    order_calls: bool = True    # functions take their arguments in the order in which most callers have them
     swaps: dict = field(default_factory=dict)       # function -> the argument that changes places with the first one
-    adjoin: bool = False        # labels directly behind each other are one place
+    adjoin: bool = True         # labels directly behind each other are one place
     byte_price: float = 0       # gas for a byte of code. Without it `runs` sets the price, for each method
     results: int = 2            # words that a repeated piece may hand back, up to 6
     forward: bool = True        # pass a shared storage word across internal calls

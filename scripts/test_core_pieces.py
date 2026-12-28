@@ -17,14 +17,15 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from backend.core import chain, codegen, stock
 from test_core_stock import check, export, unplaced
 
-NONE = dict(failures=False, sparse=False, outline=False, aliases=False)
+ORDINARY = dict(void_returns=False, order_calls=False, adjoin=False)
+NONE = ORDINARY | dict(failures=False, sparse=False, outline=False, aliases=False)
 WAYS = {
     "plain": NONE,
     "failures": NONE | {"failures": True},
     "outline": NONE | {"outline": True},
+    "aliases": ORDINARY,
     "default": {},
-    "calls": {"void_returns": True, "order_calls": True, "adjoin": True},
-    "short": {"void_returns": True, "order_calls": True, "adjoin": True, "byte_price": 14, "results": 6},
+    "short": {"byte_price": 14, "results": 6},
 }
 
 
@@ -45,7 +46,7 @@ def main():
     out = {k: made(basket, x) for k, x in WAYS.items()}
     size = {k: len(x.runtime) for k, x in out.items()}
     print("Basket:", ", ".join(f"{k} {n}" for k, n in size.items()), "bytes")
-    for less, more in ("failures", "plain"), ("outline", "plain"), ("default", "outline"), ("calls", "default"), ("short", "calls"):
+    for less, more in ("failures", "plain"), ("outline", "plain"), ("aliases", "outline"), ("default", "aliases"), ("short", "default"):
         assert size[less] < size[more], f"{less} takes {size[less]} bytes and {more} {size[more]}"
     shared = [f["name"] for f in out["outline"].hints["functions"] if f["name"].startswith("piece")]
     assert shared, "no piece of Basket is shared"
