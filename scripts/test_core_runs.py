@@ -56,9 +56,18 @@ def main():
             assert not unplaced(out.hints), f"{f}: no place for {unplaced(out.hints)}"
             last = claims
         if f != SLOW:
-            plain = codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False))
-            cost = lambda out: sum(m["gas"]["max"] or 0 for m in out.hints["methods"]) + choose.BYTE*len(out.runtime)/200
-            assert cost(dict(rungs)[200][0]) <= cost(plain), f"{f}: the search for 200 calls is worse than one pass"
+            # The ladder above starts at the original routines. The public compiler can extract
+            # shared functions before scheduling them. Compare the two modes at each level.
+            def compile_at_200(**options):
+                return codegen.compile(stock.lower(spec)[0], codegen.Options(packing=False, runs=200, **options))
+
+            def cost(out):
+                claims = choose.claims(out)
+                assert None not in claims.values(), f"{f}: a missing gas bound"
+                return 200 * sum(claims.values()) + choose.BYTE * len(out.runtime)
+
+            assert cost(dict(rungs)[200][0]) <= cost(compile_at_200(outline=False)), f"{f}: routine search regressed"
+            assert cost(compile_at_200(search=True)) <= cost(compile_at_200()), f"{f}: --runs 200 is worse than one pass"
         print(f"{f}: {' '.join(str(len(out.runtime)) for _, (out, _) in rungs)} bytes, claims together "
               f"{' '.join(str(sum(c or 0 for c in claims.values())) for _, (_, claims) in rungs)}")
     # A limit between the shortest and the cheapest form, then one below all forms.

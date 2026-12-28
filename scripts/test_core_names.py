@@ -36,8 +36,8 @@ CONTROLS = {
     "an account that is no address": (TRIO, "creation", "61014051" "60a01c", "61014051" "60ff1c", "constructor", {"layout", "unsupported", "condition"}),
     # PUSH1 238, SHL joins the upper part of the quotient by 10^18. One bit less is a wrong quotient if it is not empty.
     "the upper part of the quotient a bit too low": (ACCRUAL, "runtime", "60121c", "60131c", "earnedBy(address)", {"condition"}),
-    # DUP8, LT, DUP9, MUL multiplies the carry of the sum by the weight. EQ loses the carry.
-    "the carry of a sum that is lost": (DRAWINGS, "runtime", "87108802", "87148802", "releasable(address)", {"condition"}),
+    # DUP2, LT, DUP7, MUL multiplies the carry of the sum by the weight. EQ loses the carry.
+    "the carry of a sum that is lost": (DRAWINGS, "runtime", "81108602", "81148602", "releasable(address)", {"condition"}),
     # PUSH1 1, DUP2, ADD rounds up. With PUSH1 2 the number is large enough, but not the least one.
     "a number that is not the least one": (ACCRUED, "runtime", "60018101", "60028101", "debtOf(uint256)", {"condition"}),
     # DUP5, DUP2, LT, SWAP1, DUP4, ADD takes the carry of the middle words into the third one. EQ loses it.
