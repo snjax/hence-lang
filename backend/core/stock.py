@@ -1502,7 +1502,9 @@ def lower(spec, gone=None, clock=None, slots=False, *, estimates=True):
     program = s.program(plan_limbs=not slots)
     # Only the constructor writes these values. No recurrent update can grow
     # the required width on a later call. The certificate checks both limbs.
+    wide = []
     if program is None:
+        wide = [(t, line) for t, line in s.large if t in s.double]
         make = partial(make, limbs=frozenset(s.double))
         s = make()
         program = s.program()
@@ -1511,6 +1513,21 @@ def lower(spec, gone=None, clock=None, slots=False, *, estimates=True):
         program = s.program()
     if needed := computed.loose(spec, gone, s.large):
         raise needed
+    def check_rule(gen, body, table, line, calls):
+        trial = kept.Trial(gen, body, "constructor")
+        if worse := excess.Search(calls, body, lambda storage: trial.breaks(table, storage)).find():
+            (rule, text), history, _ = worse
+            raise IRError(f"line {line}: a call can break the invariant `{text}` in line {rule}, for example "
+                          f"{', then '.join(history) or 'the constructor'}. Write a `require` for it where {table} changes")
+
+    # A second word resolves a width issue, but the constructor can still
+    # violate an invariant. Replay its actual writes, including the high word.
+    if wide and not excess.creates(spec["constructor"]["body"]):
+        mentioned = {t for i in spec["invariants"] if i["rule"][0] in ("holds", "every")
+                     for t in kept.tables_of(i["rule"][-1])}
+        for table, line in wide:
+            if table in mentioned:
+                check_rule(s, program, table, line, dict(spec, methods=[], receive=None))
     if s.large and not any(excess.creates(m["body"]) for m in [spec["constructor"], *spec["methods"], spec["receive"]] if m):
         probe = make(probe=True)
         found = excess.Search(spec, probe.program()).find()
@@ -1525,11 +1542,7 @@ def lower(spec, gone=None, clock=None, slots=False, *, estimates=True):
                     except computed.Needed as exc:
                         if exc.table == table:
                             but = f". Without a slot it could have any size, but in line {exc.line} {exc.reader('its value')}"
-            trial = kept.Trial(probe, probe.program(), "constructor")
-            if worse := excess.Search(spec, trial.program, lambda storage: trial.breaks(table, storage)).find():
-                (rule, text), calls, _ = worse
-                raise IRError(f"line {line}: a call can break the invariant `{text}` in line {rule}, for example "
-                              f"{', then '.join(calls) or 'the constructor'}. Write a `require` for it where {table} changes")
+            check_rule(probe, probe.program(), table, line, spec)
             raise IRError(f"line {line}: {table} can need more than one word, for example after {', then '.join(found[1])}{but}")
     kept.check(s, program)
     if not slots:

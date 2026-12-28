@@ -295,7 +295,7 @@ class Trial:
             before = self.filled(storage)
             if not self.valid(before, {sender, *words}):
                 return None
-            w.at(me).program, w.at(me).storage = self.program, dict(before)
+            w.at(me).program, w.at(me).storage = self.program, self.physical(before)
         try:
             if self.first:
                 me, _ = w.deploy(sender, self.program, words, paid)
@@ -305,13 +305,32 @@ class Trial:
                 ok, _ = w.transact(sender, me, data, paid)
         except Broken:
             return None
-        after = w.at(me).storage if ok else None
+        after = self.logical(w.at(me).storage) if ok else None
         if not ok or self.valid(after, {sender, *words}) and (self.first or self.grown(before, after)):
             return None
         return words, before, after, paid
 
     def place(self, table, keys):
         return self.gen.tables[table]["group"], keys, table
+
+    def physical(self, storage):
+        """Split each wide scalar for the IR interpreter."""
+        out = dict(storage)
+        for t in self.gen.limbs:
+            x = out.pop(self.place(t, ()), 0)
+            for field, v in zip((t+".lo", t+".hi"), (x & MAX, x >> 256)):
+                out[field, (), field] = v
+        return out
+
+    def logical(self, storage):
+        """Reassemble scalars before evaluating a source invariant."""
+        if not self.gen.limbs:
+            return storage
+        out = dict(storage)
+        for t in self.gen.limbs:
+            lo, hi = (out.pop((f, (), f), 0) for f in (t+".lo", t+".hi"))
+            out[self.place(t, ())] = lo + (hi << 256)
+        return out
 
     def filled(self, storage):
         """The rest of each sum belongs to somebody else. A sum counts only keys of the right type, so with few of them it is
@@ -369,6 +388,7 @@ class Trial:
 
     def breaks(self, table, storage):
         """The first condition of an invariant that reads this field and does not hold, with its line."""
+        storage = self.logical(storage)
         for i in self.spec["invariants"]:
             kind, *a = i["rule"]
             if kind not in ("holds", "every"):

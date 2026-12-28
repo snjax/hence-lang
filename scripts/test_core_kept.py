@@ -77,6 +77,15 @@ def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     for fault in FAULTS:
         print(one(fault), flush=True)
+    # The low word is zero. Only the high word distinguishes these invariants.
+    high = """contract High {
+  state count: UInt
+  invariant count == 2^256
+  constructor(n: UInt) { require n == 2^128 count = n * n }
+}"""
+    assert lower(high)[1] is None
+    _, error = lower(high.replace("== 2^256", "<= 100"))
+    assert error and "constructor(2^128)" in error and "`count <= 100`" in error, error
     for body, line, rule, calls, field in UNLIMITED:
         _, error = lower(f"contract C {{\n  {body}\n}}\n")
         if calls is None:

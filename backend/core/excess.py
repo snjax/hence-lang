@@ -44,7 +44,7 @@ class Search:
     def __init__(self, spec, program, broken=None, seed=0):
         self.broken = broken
         self.spec, self.program, self.rng = spec, program, Random(seed)
-        self.topic = program.events[EVENT].topic
+        self.topic = program.events[EVENT].topic if EVENT in program.events else None
         fixed = {n for n in constants(spec) if n <= MAX}
         self.numbers = sorted({0, 1, 2, 10**9, 10**18, 1 << 128, 1 << 255, MAX, *fixed, *(n+1 for n in fixed if n < MAX)})
 
