@@ -149,38 +149,58 @@ def loose(n, loop=False, top=True):
     return any(loose(x, loop or n.op == "loop", False) for b in n.blocks for x in b)
 
 
-def pieces(program, barred=(), once=False):
-    """All runs of statements by their text: (text without numbers) -> pieces. Bodies in `barred` keep all of theirs."""
+def in_body(where, body, once):
+    """Group eligible runs in one body by their text with numbers erased."""
+    found = {}
+    every, said = uses(body), uses(body, notes=True)
+    for path, nodes in blocks(body):
+        costs = [weigh(n, once) for n in nodes]
+        blocked = [loose(n) for n in nodes]
+        for i in range(len(nodes)):
+            if nodes[i].op == "note" or blocked[i]:
+                continue
+            form, text, inside, told, size = Form(), 0, {}, {}, 0
+            for j in range(i, min(len(nodes), i+LONGEST)):
+                n = nodes[j]
+                if blocked[j]:
+                    break
+                text = hash((text, form.add(n)))
+                # Extending a run can add inputs, but cannot remove any.
+                if len(form.inputs) > INPUTS+3:
+                    break
+                uses([n], inside)
+                uses([n], told, True)
+                size += costs[j]
+                if size < 14:
+                    continue
+                # A note says what holds where paths meet, so that they go on as one. It stays beside its branch, and no
+                # word that it needs disappears into a piece. Else every caller proves each of these paths alone.
+                if j+1 < len(nodes) and nodes[j+1].op == "note" and not form.made_none(nodes[j+1].args):
+                    continue
+                later = tuple(k for k, v in enumerate(form.made) if every.get(v, 0) > inside.get(v, 0))
+                if len(later) > OUTPUTS+4:
+                    continue
+                if any(said.get(v, 0) > told.get(v, 0) for k, v in enumerate(form.made) if k not in later):
+                    continue
+                found.setdefault((j-i+1, text), []).append(
+                    (Piece((where, path), i, j-i+1, tuple(form.inputs), later, tuple(form.numbers)), size))
+    return found
+
+
+def pieces(program, barred=(), once=False, cache=None):
+    """Merge in program order so equal scores still break ties in the same order."""
+    # Within share(), copied() replaces just the bodies that extract() will
+    # edit. Retain the actual list, since Python can reuse a discarded id.
+    cache = {} if cache is None else cache
     found = {}
     for where, body in bodies(program).items():
         if where in barred:
             continue
-        every, said = uses(body), uses(body, notes=True)
-        for path, nodes in blocks(body):
-            costs = [weigh(n, once) for n in nodes]
-            for i in range(len(nodes)):
-                form, text, inside, told, size = Form(), 0, {}, {}, 0
-                for j in range(i, min(len(nodes), i+LONGEST)):
-                    n = nodes[j]
-                    if loose(n):
-                        break
-                    text = hash((text, form.add(n)))
-                    uses([n], inside)
-                    uses([n], told, True)
-                    size += costs[j]
-                    if nodes[i].op == "note" or size < 14:
-                        continue
-                    # A note says what holds where paths meet, so that they go on as one. It stays beside its branch, and no
-                    # word that it needs disappears into a piece. Else every caller proves each of these paths alone.
-                    if j+1 < len(nodes) and nodes[j+1].op == "note" and not form.made_none(nodes[j+1].args):
-                        continue
-                    later = tuple(k for k, v in enumerate(form.made) if every.get(v, 0) > inside.get(v, 0))
-                    if len(form.inputs) > INPUTS+3 or len(later) > OUTPUTS+4:
-                        continue
-                    if any(said.get(v, 0) > told.get(v, 0) for k, v in enumerate(form.made) if k not in later):
-                        continue
-                    found.setdefault((j-i+1, text), []).append(
-                        (Piece((where, path), i, j-i+1, tuple(form.inputs), later, tuple(form.numbers)), size))
+        key = where, once
+        if key not in cache or cache[key][0] is not body:
+            cache[key] = body, in_body(where, body, once)
+        for text, group in cache[key][1].items():
+            found.setdefault(text, []).extend(group)
     return found
 
 
@@ -224,10 +244,10 @@ def gain(ps, size, count, price, results=OUTPUTS):
     return saved*price - gas, saved, passed, len(outs), len(columns)
 
 
-def ranked(program, price, barred=(), results=OUTPUTS, once=False):
+def ranked(program, price, barred=(), results=OUTPUTS, once=False, cache=None):
     count, out = calls(program), []
     bodies_ = bodies(program)
-    for key, group in pieces(program, barred, once).items():
+    for key, group in pieces(program, barred, once, cache).items():
         if len(group) < 2:
             continue
         exact = {}
@@ -392,9 +412,10 @@ def share(program, price, barred=(), least=20, results=OUTPUTS, once=False):
     """The program with functions for all pieces that pay for their calls. `price` is that of a byte in gas. A piece hands back
     at most as many words as `results` says. `once`: equal refusals stand once in the code anyway."""
     program = copied(program)
+    cache = {}
     look, refused, now, version = Look(once, program.families), set(), None, 0
     while True:
-        for (guess, *_), ps, key in ranked(program, price, barred, results, once):
+        for (guess, *_), ps, key in ranked(program, price, barred, results, once, cache):
             if guess < least:
                 return program
             if key in refused:

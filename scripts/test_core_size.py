@@ -156,6 +156,19 @@ class Conditional(unittest.TestCase):
         self.assertFalse(outline(p, 3, results=0).functions)
         self.assertFalse(outline(p, 3, barred=set(pieces.bodies(p))).functions)
 
+    def test_reindex_only_changed_bodies(self):
+        p, cache = fixture(), {}
+        old = pieces.pieces(p, cache=cache)
+        left, right = pieces.bodies(p)
+        previous = cache[right, False][1]
+        q = pieces.copied(p, {left})
+        q.methods[0].body[1].blocks[0][0].args = ("aarg", 700)
+        current = pieces.pieces(q, cache=cache)
+        self.assertNotEqual(old, current)
+        self.assertIs(cache[right, False][1], previous)
+        self.assertEqual(list(current.items()), list(pieces.pieces(q).items()))
+        self.assertEqual(pieces.pieces(q, {left}, True, cache), pieces.pieces(q, {left}, True))
+
     def test_boundaries(self):
         varied = outline(fixture(literal=2), 1.08)
         ir.validate(varied)
