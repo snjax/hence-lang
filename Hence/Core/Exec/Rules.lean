@@ -366,7 +366,10 @@ simproc_decl text_known (Abi.text (Abi.unpack _)) := fun e => do
   let proof ← mkAppM ``text_spelled #[toExpr bs,toExpr ws,ok]
   return .visit {expr := out, proof? := some (← mkExpectedTypeHint proof (← mkEq e out))}
 
-/-! Strings are seen as a length and a few words. -/
+/-! Pieces of a stored number or string. -/
+
+@[core_flow,core_word] theorem piece_low (v : Nat) : Piece.limbLow.of v = v % EVM.modulus := rfl
+@[core_flow,core_word] theorem piece_high (v : Nat) : Piece.limbHigh.of v = v / EVM.modulus := rfl
 
 @[core_flow,core_word] theorem piece_compact (v : Nat) :
     Piece.compact.of v = if v < 36893488147419103231 then v else 36893488147419103231 := rfl

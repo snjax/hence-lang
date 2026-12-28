@@ -639,7 +639,7 @@ def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_imp
   ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``Spec.both_num,
   ``Spec.num_both_not,``Spec.num_both_yes,``Spec.num_either_yes,``Spec.num_either_not,``ne_eq,
   ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
-  ``List.drop_zero,``Piece.keys_compact,``Piece.keys_spill,``Piece.at_compact,``Piece.at_spill,
+  ``List.drop_zero,``Piece.keys_compact,``Piece.keys_limbLow,``Piece.keys_limbHigh,``Piece.keys_spill,``Piece.at_compact,``Piece.at_limbLow,``Piece.at_limbHigh,``Piece.at_spill,
   ``Piece.keys_whole,``Piece.keys_length,``Piece.keys_word,``Piece.keys_head,``Piece.at_whole,
   ``Piece.at_length,``Piece.at_word,``Piece.at_head,``Piece.at_long,``Piece.keys_long,``List.getLast?_singleton,
   ``List.getLast?_cons_cons,``List.dropLast_singleton,``List.dropLast_cons_cons,``Option.getD_some]
@@ -3629,7 +3629,7 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
       known := known.push (.fvar h)
   -- A no-op path can leave a whole cell or the secondary word of a compact field untouched.
   for g in ← compute each [``Exec.putWords,``Exec.spread,``Piece.at_whole,``Piece.keys_whole,
-      ``Piece.at_compact,``Piece.keys_compact,``Piece.at_spill,``Piece.keys_spill] known do
+      ``Piece.at_compact,``Piece.keys_compact,``Piece.at_limbLow,``Piece.at_limbHigh,``Piece.at_spill,``Piece.keys_limbLow,``Piece.keys_limbHigh,``Piece.keys_spill] known do
     for g in ← pieces g do same g
   for g in ← compute each_long [``Exec.putWords,``Exec.spread,``Piece.at_long,``Piece.keys_long,``List.dropLast_singleton,
       ``List.dropLast_cons_cons,``List.getLast?_singleton,``List.getLast?_cons_cons,``Option.getD_some] known do

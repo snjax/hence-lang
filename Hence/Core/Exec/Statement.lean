@@ -7,10 +7,12 @@ import Hence.World.Series
 namespace Hence.Core
 open EVM World World.Execution
 
-/-- What one storage word says about a value. A number is its own word. A string has one
+/-- What one storage word says about a value. A number can use one word, a pair of limbs or an escape. A string has one
 word for its length in bytes and one for every 32 bytes, with zeros behind its end. -/
 inductive Piece where
   | whole
+  | limbLow
+  | limbHigh
   /-- A shared field holds the value or an escape code. The second word is zero
   for a direct value and holds the entire integer for an escape. -/
   | compact
@@ -30,6 +32,8 @@ def Piece.escape : Nat := 2^65 - 1
 
 def Piece.of : Piece → Nat → Nat
   | .whole, v => v
+  | .limbLow, v => v % modulus
+  | .limbHigh, v => v / modulus
   | .compact, v => if v < Piece.escape then v else Piece.escape
   | .spill, v => if v < Piece.escape then 0 else v
   | .length, v => (Abi.unpack v).length
@@ -196,7 +200,7 @@ theorem _root_.Hence.Core.Piece.at_plain {p : Piece} (h : p ≠ .long) (ks : Lis
     p.keys ks = ks ∧ p.at ks v = p.of v := by
   cases p with
   | long => exact absurd rfl h
-  | whole | compact | spill => exact ⟨rfl,rfl⟩
+  | whole | compact | spill | limbLow | limbHigh => exact ⟨rfl,rfl⟩
   | length => exact ⟨rfl,rfl⟩
   | word i => exact ⟨rfl,rfl⟩
   | head => exact ⟨rfl,rfl⟩

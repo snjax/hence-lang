@@ -330,7 +330,7 @@ def answered(m, result):
     return encoded(m["outputs"], result if isinstance(result, tuple) else (result,) if m["outputs"] else ())
 
 
-def stored(spec, state, split=()):
+def stored(spec, state, split=(), limbs=()):
     """The reference's state as words: a string is its length and its data."""
     kinds, out = {t["name"]: t["value"] for t in spec["tables"]}, {}
     for (table, keys), v in state.items():
@@ -339,6 +339,8 @@ def stored(spec, state, split=()):
             out[table+".length", keys] = len(text)
             for i in range(0, len(text), 32):
                 out[f"{table}.{i//32}", keys] = int.from_bytes(text[i:i+32].ljust(32, b"\0"), "big")
+        elif table in limbs:
+            out[table+".hi", keys], out[table+".lo", keys] = divmod(v, 1 << 256)
         elif table in split:
             escape = (1 << 65) - 1
             out[table+".low", keys] = min(v, escape)
@@ -385,11 +387,15 @@ def field_plan(spec, out):
     places = out.hints["places"]
     split = {k.removesuffix(".low") for k, p in places.items() if p.get("part") == "compact"}
     assert {k for k, p in places.items() if p.get("part") == "spill"} == {k+".spill" for k in split}
+    limbs = {k.removesuffix(".lo") for k, p in places.items() if p.get("part") == "limbLow"}
+    assert {k for k, p in places.items() if p.get("part") == "limbHigh"} == {k+".hi" for k in limbs}
+    assert not limbs & split
     there = {f.name for p in out.places.values() for f in p.fields} | {field for _, _, (_, field, _) in out.holes}
     assert {k+suffix for k in split for suffix in (".low", ".spill")} <= there
-    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-there-split
+    assert {k+suffix for k in limbs for suffix in (".lo", ".hi")} <= there
+    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-there-split-limbs
     assert gone <= {t for t, *_ in computed.candidates(spec, {})}, f"no slot for {gone}"
-    return gone, split
+    return gone, split, limbs
 
 
 def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
@@ -399,12 +405,12 @@ def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
     pair, ref = pair(node, PEOPLE[:3]), simulate.World()
     for p in PEOPLE[:3]:
         ref.ether[p] = 10**24
-    gone, split = field_plan(spec, out)
+    gone, split, limbs = field_plan(spec, out)
     stats = {"ok": 0, "reverted": 0, "stuck": 0, "large": 0, "unjudged": 0, "gas": 0}
 
     def same_state(a, b):
         got = {(f, k): v for (_, k, f), v in pair.world.at(a).storage.items() if v}
-        want = {k: v for k, v in stored(spec, ref.at[b].state, split).items() if k[0] not in gone}
+        want = {k: v for k, v in stored(spec, ref.at[b].state, split, limbs).items() if k[0] not in gone}
         assert got == want, f"state {got}, specification {want}"
     for _ in range(60):
         args = first or arguments(rng, spec["constructor"]["inputs"], {}, PEOPLE)
@@ -537,6 +543,26 @@ def unused_result(options):
         codegen.compile(stock.lower(export(path))[0], options)
 
 
+def constructor_limbs():
+    """An unbounded cutoff can pass the last timestamp. It must not wrap."""
+    spec = export(ROOT/"bench/studies/Epoch.hence")
+    delta = 60 * 86400
+    for clock in (None, 64):
+        top = MAX if clock is None else (1 << clock)-1
+        prog, _ = stock.lower(spec, clock=clock)
+        assert prog.limbs == ({"cutoff"} if clock is None else set())
+        out = codegen.compile(prog)
+        data = selector("active()").to_bytes(4, "big")
+        for start in (0, 1, top-delta-1, top-delta, top-delta+1, top):
+            world = interp.World(start)
+            address, why = world.deploy(123, out.program)
+            assert address, why
+            for now in (start, min(start+delta-1, top), min(start+delta, top), top):
+                world.timestamp = now
+                ok, body = world.transact(123, address, data)
+                assert ok and body == int(now < start+delta).to_bytes(32, "big"), (clock, start, now, body)
+
+
 def start_of_search():
     """With a limit of block times, a stored time without one hardly ever fits the facts of a sample. The search still
     gets its start from above, the sum of the balances, and not zero, which costs twice as many rounds."""
@@ -653,6 +679,7 @@ if __name__ == "__main__":
         one_formula(options)
         one_return(options)
         unused_result(options)
+        constructor_limbs()
         start_of_search()
         closed_arm(options)
         merged_arm(options)

@@ -75,6 +75,9 @@ def candidates(program):
     later, out = written(program, bodies), {}
     for f in program.families.values():
         for name, _ in f.fields if not f.transient else ():
+            # Holes in runtime code must contain a whole logical field.
+            if name.rpartition(".")[0] in program.limbs:
+                continue
             sizes = program.sizes.get(name) if f.keys else ()
             if sizes is not None and prod(sizes) <= MOST and (f.name, name) not in later:
                 out[f.name, name] = sizes

@@ -845,6 +845,9 @@ class Build:
         from .hints import describe
         out.hints = describe(program, self.places, routines, shares, runtime, creation, start, marks, spots, self.shared,
                              out.holes, {k: (at, w) for at, k, w in reversed(holes)})
+        for f in program.limbs:
+            out.hints["places"][f+".lo"]["part"] = "limbLow"
+            out.hints["places"][f+".hi"]["part"] = "limbHigh"
         return out
 
 

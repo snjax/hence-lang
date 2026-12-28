@@ -75,8 +75,8 @@ class Worlds:
     def compare(self):
         for a in self.specs:
             got = {(f, k): v for (_, k, f), v in self.pair.world.at(a).storage.items() if v}
-            gone, split = self.fields[a]
-            want = {k: v for k, v in single.stored(self.specs[a], self.ref.at[a].state, split).items() if k[0] not in gone}
+            gone, split, limbs = self.fields[a]
+            want = {k: v for k, v in single.stored(self.specs[a], self.ref.at[a].state, split, limbs).items() if k[0] not in gone}
             assert got == want, f"state of {self.specs[a]['name']}: {got}, specification {want}"
             ether = int(self.node.rpc("eth_getBalance", chain.address(a), "latest"), 16)
             assert ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"

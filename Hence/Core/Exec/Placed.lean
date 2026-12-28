@@ -57,7 +57,7 @@ def Package.tabled (P : Package) : Bool := P.places.all fun (name,p) => P.owns n
 def Spec.Ty.forms (t : Spec.Ty) : List (List Piece) :=
   t.pieces :: match t with
     | .text most => [if most < 32 then [.head] else [.head,.long]]
-    | _ => [[.compact,.spill]]
+    | _ => [[.compact,.spill],[.limbLow,.limbHigh]]
 
 /-- This part of the table has a cell of its own for every key, and the words of a long string for every index. -/
 def Package.hosts (P : Package) (t : Spec.Table) (part : Piece) : Bool :=

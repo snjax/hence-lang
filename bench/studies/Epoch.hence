@@ -1,0 +1,5 @@
+contract Epoch {
+  state cutoff: UInt
+  constructor() { cutoff = now + 60 * 86400 }
+  external active() { return now < cutoff }
+}

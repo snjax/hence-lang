@@ -265,7 +265,7 @@ class Result:
 
 
 class Stock:
-    def __init__(self, spec, plan=None, probe=False, gone=None, clock=None, estimates=True):
+    def __init__(self, spec, plan=None, probe=False, gone=None, clock=None, estimates=True, limbs=frozenset()):
         if spec.get("format") != "hence-core-spec/1":
             raise IRError("expected hence-core-spec/1")
         if spec.get("decoding"):
@@ -300,6 +300,9 @@ class Stock:
         for m in methods:
             whole = whole | self.scan(m["body"])
         self.locked = whole.calls
+        self.limbs = limbs
+        self.immutable = self.tables.keys() - {f for f, _ in whole.writes}
+        self.double = set()
         self.assignments = {f for f, k in whole.writes if k == "set"} - {f for f, k in whole.writes if k != "set"}
         windows = []
 
@@ -349,6 +352,8 @@ class Stock:
 
     # Tables
     def table_bound(self, name):
+        if name in self.limbs:
+            return (1 << 512)-1
         b = bound_of(self.tables[name]["value"])
         return MAX if b is None else b
 
@@ -365,16 +370,18 @@ class Stock:
             homes[t["name"]] = names.setdefault(home, t["name"] if any(g == t["group"] for g, _ in names) else t["group"])
         return homes
 
-    def load(self, p, t):
+    def load(self, p, t, count):
         table, keys, version = t.args
         if table in self.gone:
             plus, minus = ([p.one(x) for x in xs] for xs in self.sums(p, table, version))
             plus, minus = (reduce(lambda a, b: p.op("add", a, b), xs or [0]) for xs in (plus, minus))
-            return p.op("sub", plus, minus) if minus else plus
+            return [p.op("sub", plus, minus) if minus else plus]
         ks = tuple(p.one(k) for k in keys)
-        v = self.fresh()
-        p.out.append(Node("sload", (v,), ks, self.place(table), line=p.line))
-        return v
+        fields = (table+".lo", table+".hi")[:count] if table in self.limbs else (table,)
+        vs = [self.fresh() for _ in fields]
+        for field, v in zip(fields, vs):
+            p.out.append(Node("sload", (v,), ks, self.place(field), line=p.line))
+        return vs
 
     def sums(self, p, table, version):
         """The terms whose sum is a computed field, and those that are taken off."""
@@ -384,6 +391,10 @@ class Stock:
         return [[p.simplify(self.expr(p, state, e)[0]) for e in xs] for xs in self.gone[table]]
 
     def store(self, p, table, keys, amount):
+        if table in self.limbs:
+            for suffix, v in zip((".lo", ".hi"), p.words(amount, 2)):
+                p.out.append(Node("sstore", (), (v,), self.place(table+suffix), line=p.line))
+            return
         p.out.append(Node("sstore", (), (*(p.one(k) for k in keys), p.one(amount)), self.place(table), line=p.line))
 
     def ambient(self, p, name):
@@ -930,7 +941,10 @@ class Stock:
         top = bound_of(self.tables[table]["value"])
         if top is not None:
             self.fit(p, new, top)
-        elif p.hi(new) > MAX and table not in self.gone:
+        elif p.hi(new) > self.table_bound(table) and table not in self.gone:
+            if (self.first and table in self.immutable and p.hi(new) < 1 << 512 and "." not in table
+                    and not self.tables[table]["keys"] and self.homes[table] == table):
+                self.double.add(table)
             place = table, raised(us) or p.line
             if place not in self.large:
                 self.large.append(place)
@@ -1402,8 +1416,14 @@ class Stock:
         spec = self.spec
         out = ir.Program(spec["name"])
         groups = {}
+        out.limbs = self.limbs
         for t in spec["tables"]:
-            if t["name"] not in self.gone:
+            if t["name"] in self.limbs:
+                for suffix in (".lo", ".hi"):
+                    f = t["name"] + suffix
+                    self.homes[f] = f
+                    out.families[f] = ir.Family(f, fields=((f, 256),))
+            elif t["name"] not in self.gone:
                 groups.setdefault(self.homes[t["name"]], []).append(t)
         for name, ts in groups.items():
             fields = tuple((t["name"], (bound_of(t["value"]) or MAX).bit_length()) for t in ts)
@@ -1474,6 +1494,12 @@ def lower(spec, gone=None, clock=None, slots=False, *, estimates=True):
     make = partial(Stock, spec, gone=gone, clock=clock, estimates=estimates)
     s = make()
     program = s.program()
+    # Only the constructor writes these values. No recurrent update can grow
+    # the required width on a later call. The certificate checks both limbs.
+    if s.double and not slots:
+        make = partial(make, limbs=frozenset(s.double))
+        s = make()
+        program = s.program()
     if s.uses or any(site.count > 1 for site in s.sites.values()):
         s = make(s)
         program = s.program()

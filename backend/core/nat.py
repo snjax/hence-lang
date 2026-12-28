@@ -699,7 +699,7 @@ class Path:
         if op == "word":
             return [*a[0], *[0]*k][:k]
         if op == "read":
-            return [self.gen.load(self, t)]
+            return self.gen.load(self, t, k)
         if op == "ctx":
             return [self.gen.ambient(self, a[0])]
         if op == "pow":

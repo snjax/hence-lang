@@ -622,12 +622,13 @@ def place(name, p, places):
     """A table, its word and the lowest bit of its value there. A string has one word for its length and further ones for its bytes, `T.length`, `T.0`, `T.1`,
     or with `"part": "head"` one slot in the form of Solidity, and with `"part": "long"` under the name `T.ANY` the words of a longer one behind the
     hash of that slot, one key more than the table. A scalar with a compact representation has two places marked
-    "compact" and "spill", named T.low and T.spill. The latter holds all 256 bits on escape."""
+    "compact" and "spill", named T.low and T.spill. The latter holds all 256 bits on escape.
+    Immutable scalars wider than a word use T.lo and T.hi marked "limbLow" and "limbHigh" respectively."""
     table, _, last = name.rpartition(".")
     part = ""
     if f"{table}.0" in places and (last == "length" or last.isdigit()):
         name, part = table, ", part := .length" if last == "length" else f", part := .word {number(int(last))}"
-    if p.get("part") in ("compact", "spill"):
+    if p.get("part") in ("compact", "spill", "limbLow", "limbHigh"):
         name, part = table, ", part := ." + p["part"]
     if p.get("part") == "head":
         part = ", part := .head"
