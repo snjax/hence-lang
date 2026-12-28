@@ -1,6 +1,6 @@
 {
   "name": "@hence-lang/cli",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "description": "Compile declarative EVM contracts and verify the resulting bytecode with Lean.",
   "private": true,
   "license": "MIT",

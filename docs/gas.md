@@ -4,7 +4,7 @@ One transaction can get cheaper while another gets more expensive. The first tab
 
 ## Verified packages
 
-These are development builds after beta.2. The [regression check](#3pool-regression-check) compares the same 3pool workloads across versions.
+Beta.3 produces the same measured bytecode as `ccb163137`. The [regression check](#3pool-regression-check) compares the same 3pool workloads across versions.
 
 <!-- gas-table -->
 

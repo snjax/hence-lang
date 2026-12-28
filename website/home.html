@@ -71,9 +71,9 @@
       <div class="kicker">Gas benchmark &nbsp;/&nbsp; Anvil Cancun</div>
       <h2>What does a zero<br> transfer cost?</h2>
       <p>For this ERC-20, a transfer of zero still emits <code>Transfer</code>. Hence proves that the balances and allowances stay the same and skips every storage read and write. One such transfer costs 23,479 gas, down from 27,911 in beta.2.</p>
-      <p>The verified token also leads when every transfer is positive. Larger contracts still cost more than the cheapest reference. Calls to the Uniswap V1 market cost 2.4% more over 27 calls. For 3pool the gap is 9.3% over 30 successful calls and 5.9% over 100 calls dominated by trades and quotes.</p>
-      <p>Deploying those contracts costs 62.8% and 41.4% more, respectively. The 3pool proof assumes three instances of the Hence token.</p>
-      <p class="fine">Development build after beta.2. Deployment and two runs of 47 calls each. Lowest gas in <strong>bold</strong>.</p>
+      <p>The verified token also leads when every transfer is positive. Larger contracts still cost more than the cheapest reference. Calls to the Uniswap V1 market cost 2.1% more over 27 calls. For 3pool the gap is 4.2% over 30 successful calls and 1.4% over 100 calls dominated by trades and quotes.</p>
+      <p>Deploying those contracts costs 57.1% and 38.7% more, respectively. The 3pool proof assumes three instances of the Hence token and the example LP token.</p>
+      <p class="fine">Beta.3. Deployment and two runs of 47 calls each. Lowest gas in <strong>bold</strong>.</p>
       <a class="more" href="docs/gas/">How this is measured →</a>
     </div>
     <div class="numbers">@@GAS@@</div>
