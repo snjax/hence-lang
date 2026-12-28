@@ -5830,7 +5830,7 @@ def word (k : Known) (stored : Expr) (t : String) (keys : Expr) : MetaM (Option 
     let bs := toExpr (t.keys.map (·.bound))
     return some (← mkAppM ``Package.Stored.grave #[stored,toExpr t,bs,keys,← mkEqRefl (.const ``Bool.true []),← mkEqRefl bs])
   mkAppM ``Package.Stored.entry #[stored,toExpr (t,p),toExpr i,toExpr E,keys,
-    ← mkEqRefl (← mkAppM ``Option.some #[toExpr (t,p)]),← mkEqRefl (toExpr Piece.whole),
+    ← mkEqRefl (← mkAppM ``Option.some #[toExpr (t,p)]),← mkEqRefl (toExpr true),
     ← mkEqRefl (← mkAppM ``Option.some #[toExpr E])]
 
 /-- Entries fit their storage words. -/

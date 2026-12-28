@@ -422,7 +422,7 @@ private def opened (name : Name) (p : Core.Spec) : MetaM Expr := do
 
 /-- Where the tables of numbers live: the place, its index among those of its word, and the entry itself. -/
 private def _root_.Hence.Core.Package.homes (P : Package) : List (String × Place × Nat × Storage.Entry) :=
-  (P.places.filter fun (_,p) => p.part == .whole).filterMap fun (t,p) => (P.layout.entries[p.entry]?).map fun e =>
+  (P.places.filter fun (_,p) => p.part.boundsWord).filterMap fun (t,p) => (P.layout.entries[p.entry]?).map fun e =>
     (t,p,(P.among p.entry p.field).idxOf (t,p),e)
 
 def Session.open_ (name : Name) (ref : Syntax) (package : Name) (loops : List Exec.Cut) (needs : Exec.Needs := [])

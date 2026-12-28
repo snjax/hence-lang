@@ -534,19 +534,31 @@ theorem Package.Stands.stored {P : Package} [Hash] {asked : List EVM.Bytes} {a :
     exact words _ (Storage.Layout.slot_lt wf valid)
   · rw [h.fresh valid known]; exact Nat.two_pow_pos 256
 
+/-- If this piece fits a word, so does the original value. A spill keeps the
+entire value from the escape threshold onwards, including the threshold. -/
+def Piece.boundsWord (part : Piece) : Bool := part == .whole || part == .spill
+
 /-- One entry fits its word if its keys have the declared widths. -/
 theorem Package.Stored.entry {P : Package} {s : Spec.State} (h : P.Stored s) (x : String × Place) (i : Nat)
-    (E : Storage.Entry) (ks : List Nat) (place : (P.among x.2.entry x.2.field)[i]? = some x) (whole : x.2.part = .whole)
+    (E : Storage.Entry) (ks : List Nat) (place : (P.among x.2.entry x.2.field)[i]? = some x) (whole : x.2.part.boundsWord = true)
     (at_ : P.layout.entries[x.2.entry]? = some E) : E.Admits ks x.2.field → s x.1 ks < modulus := by
   intro ok
   have := h.1 ⟨x.2.entry,ks,x.2.field⟩ ⟨E,at_,ok⟩
-  refine Nat.lt_of_le_of_lt ?_ this
-  rw [← hold_spread]
-  refine Nat.le_trans ?_ (P.hold_part (c := ⟨x.2.entry,ks,x.2.field⟩) (List.mem_of_getElem? place))
-  dsimp only
-  unfold Exec.spread
-  rw [whole,Nat.shiftLeft_eq]
-  exact Nat.le_mul_of_pos_right _ (Nat.two_pow_pos _)
+  have hpart := P.hold_part (w := Exec.spread s) (c := ⟨x.2.entry,ks,x.2.field⟩) (List.mem_of_getElem? place)
+  rw [← hold_spread] at this
+  have small := Nat.lt_of_le_of_lt hpart this
+  dsimp only at small
+  unfold Exec.spread at small
+  rw [Nat.shiftLeft_eq] at small
+  have fits := Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ (Nat.two_pow_pos _)) small
+  simp only [Piece.boundsWord,Bool.or_eq_true,beq_iff_eq] at whole
+  rcases whole with full | spill
+  · rw [full] at fits; exact fits
+  · rw [spill] at fits
+    change (if s x.1 ks < Piece.escape then 0 else s x.1 ks) < modulus at fits
+    split at fits
+    · next short => exact Nat.lt_trans short (by decide)
+    · exact fits
 
 /-- These numbers are keys of a table whose keys have these bounds. -/
 def Spec.Inside : List Nat → List (Option Nat) → Prop

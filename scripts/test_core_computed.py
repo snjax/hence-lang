@@ -480,10 +480,22 @@ class Computed(unittest.TestCase):
 
 class Copied(unittest.TestCase):
     """Fields in the code that all their reads take from one place."""
-    SOURCE = ROOT / "tests/core/small/Shares.hence"
+    # Repeated reads in independent methods survive changes to the arithmetic outliner.
+    SOURCE = """contract Fixed {
+  state floor: UInt
+  constructor(n: UInt) { floor = n }
+  external first() { return floor }
+  external second(n: UInt) { return if n < floor then floor else n }
+  external third(n: UInt) { return n == floor }
+  external fourth(n: UInt) { require n > floor }
+}
+"""
 
     def test_a_long_contract_tries_it_only_if_told_so(self):
-        program = lowered(self.SOURCE)
+        with TemporaryDirectory(prefix="hence-computed-") as tmp:
+            source = Path(tmp) / "Fixed.hence"
+            source.write_text(self.SOURCE)
+            program = lowered(source)
         short = codegen.compile(program, OPTIONS)
         self.assertTrue(short.program.rows)
         self.assertEqual(choose.untried(short, OPTIONS), [])

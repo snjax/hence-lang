@@ -13,6 +13,7 @@ not do what its specification says, so it must not verify without the option.
 The list of reasons to revert has the same limit. A result of `now + 3 * day` can be too large without it, and the
 report has to say so. With it this reason is gone.
 """
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -76,6 +77,15 @@ def main():
                  for row in m["reverts"]} for k, options in enumerate(((), clock))]
         need("result-width" in wide[0], "without a limit of the time the report does not say that the result can be too large")
         need("result-width" not in wide[1], "with a limit of the time the report still says that the result can be too large")
+        # A packed time can be any ABI word, with or without a clock limit.
+        # The overflow slot bounds the logical value even when the short form is in use.
+        for k, options in enumerate(((), clock)):
+            dst = tmp / f"Times{k}"
+            report = accept(DRIVER, "build", ROOT / "bench/studies/Times.hence", dst, *options)
+            parts = {p.get("part") for p in json.loads((dst / "hints.json").read_text())["places"].values()}
+            need({"compact", "spill"} <= parts, "the time did not get an overflow slot")
+            deadline = next(m for m in report["methods"] if m["signature"] == "deadline()")
+            need(all(r["kind"] != "result-width" for r in deadline["reverts"]), "a packed time fits the ABI word")
         sizes = []
         for k, options in enumerate(((), clock)):
             accept(DRIVER, "build", SMALL / "Ramp.hence", tmp / f"Ramp{k}", *options)
