@@ -1,6 +1,8 @@
 """Compare optimizer settings against both pinned 3pool histories.
 
-Run from the repository root. These are candidate measurements. Only the
+Run from the repository root with no arguments to vary one setting at
+a time, with --cross to combine settings, or with a list of settings such
+as width=128,byte_price=2.75. These are candidate measurements. Only the
 separate verified package benchmark can publish gas figures.
 """
 import json
@@ -15,7 +17,7 @@ import run
 
 
 def measure(rpc, world, init, budget):
-    costs = []
+    costs, receipts = [], []
     for key, history in [("all", pools.pool), ("busy", pools.busy)]:
         trial = pools.replay(rpc, world, history, init)
         if trial.history_digest() != budget[key]["historySha256"]:
@@ -25,8 +27,10 @@ def measure(rpc, world, init, budget):
             costs.extend([deployed, sum(trial.gas[tag] for tag, ok, *_ in trial.rows if ok)])
         elif deployed != costs[0]:
             raise ValueError("deployment price changed between histories")
-        costs.append(sum(trial.gas[tag] for tag, *_ in trial.rows))
-    return tuple(costs)
+        calls = [trial.gas[tag] for tag, *_ in trial.rows]
+        costs.append(sum(calls))
+        receipts.extend(calls)
+    return tuple(costs), receipts
 
 
 def comparison(cost, baseline):
@@ -45,7 +49,7 @@ def main(options):
     run.toolchain.activate()
     world = pools.world()
     seen = {}
-    print(f"{'options':35} {'deployment':>11} {'success':>10} {'all':>10} {'busy':>10}   vs default")
+    print(f"{'options':35} {'deployment':>11} {'success':>10} {'all':>10} {'busy':>10}   vs default   dearer   max rise")
     with run.chain.anvil("--steps-tracing") as rpc:
         run.check_gas_schedule(rpc)
         for setting in ["", *options]:
@@ -53,14 +57,21 @@ def main(options):
             init, _ = gas.image(place, gas.SOURCES["pool"])
             if init not in seen:
                 seen[init] = measure(rpc, world, init, budget)
-            cost = seen[init]
+            cost, receipts = seen[init]
             if not setting:
-                baseline = cost
-            print(f"{setting or 'default':35} {cost[0]:11,} {cost[1]:10,} {cost[2]:10,} {cost[3]:10,}   {comparison(cost, baseline)}", flush=True)
+                baseline, original = cost, receipts
+            # The history digests also pin the order of requests on the two fresh pools.
+            rises = [x - y for x, y in zip(receipts, original, strict=True) if x > y]
+            print(f"{setting or 'default':35} {cost[0]:11,} {cost[1]:10,} {cost[2]:10,} {cost[3]:10,}"
+                  f"   {comparison(cost, baseline):10} {len(rises):8} {max(rises, default=0):10,}", flush=True)
 
 
 if __name__ == "__main__":
     prices = [f"byte_price={p}" for p in (1.08, 2, 2.5, 2.75, 3.25, 3.5, 4, 6, 10, 16)]
     switches = ["adjoin=false", "order_calls=false", "void_returns=false", "results=1", "results=3",
                 "results=4", "results=6", "width=12", "width=96", "aliases=false", "sparse=false", "forward=false"]
-    main(sys.argv[1:] or prices + switches)
+    if sys.argv[1:] == ["--cross"]:
+        variants = ["", ",byte_price=2.75", ",byte_price=2.5", ",results=3", ",results=3,byte_price=2.75"]
+        main([f"width={w}{variant}" for w in (32, 64, 96, 128) for variant in variants])
+    else:
+        main(sys.argv[1:] or prices + switches)
