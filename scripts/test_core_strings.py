@@ -26,7 +26,7 @@ OFFSET = stock.Stock, "decode", 'p.guard(p.op("iszero", p.op("shr", 64, head)))'
 LENGTH = stock.Stock, "decode", 'p.guard(p.op("le", length, type[1]))'
 END = stock.Stock, "decode", 'p.guard(p.op("ge", size, p.op("add", p.op("add", head, 32), length)))'
 WORD = stock.Stock, "decode", 'p.op("shl", bits, p.op("shr", bits, raw))'
-STORE = stock.Stock, "store", "p.out.append("
+STORE = stock.Stock, "store", "def store(self, p, table, keys, amount):"
 EQUAL = texts.Scope, "expr", "zip(*level(self.words(xs[0]), self.words(xs[1])))"
 # Everything that decodes a string. The constructor does it as well: any bytes may follow the creation code.
 READERS = {CREATE, PUT, SAME, ECHO}
@@ -47,7 +47,7 @@ CASES = {
     "padding": (WORD, "raw", READERS),
     "one byte of padding": (WORD, 'p.op("shl", p.op("sub", bits, 8), p.op("shr", p.op("sub", bits, 8), raw))', READERS),
     # Shorter strings leave the last word of a longer one. The words behind the end are not zero then.
-    "old bytes": (STORE, 'table.endswith(".1") or p.out.append(', {CREATE, PUT}),
+    "old bytes": (STORE, STORE[2] + '\n    if table.endswith(".1"):\n        return', {CREATE, PUT}),
     # "a" and "a\0" have the same words and different lengths.
     "equal without the length": (EQUAL, "zip(*level(self.words(xs[0])[1:], self.words(xs[1])[1:]))", {SAME}),
 }
