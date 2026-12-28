@@ -77,6 +77,10 @@ def main():
     (ROOT / ".work").mkdir(exist_ok=True)
     for fault in FAULTS:
         print(one(fault), flush=True)
+    # A reverted constructor cannot witness the violation. Check the last
+    # input that reaches the write before the guard rejects larger inputs.
+    _, error = lower((ROOT / "tests/core/small/FailsWhenMadeTooLow.hence").read_text())
+    assert error and "invariant `a <= 3`" in error and "constructor(3)" in error, error
     # The low word is zero. Only the high word distinguishes these invariants.
     high = """contract High {
   state count: UInt

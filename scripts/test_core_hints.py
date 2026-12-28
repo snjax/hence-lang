@@ -38,18 +38,18 @@ DAMAGE = {
     "a layout without entries": lambda h: h["layout"].pop("entries"),
 }
 
-# The first condition is needed again at the end, behind a long division and eight stored numbers.
+# The first condition is needed again at the end, behind a long division and the sum of the stored parts.
 SOLD = """contract Sold {
-  state settled, other, part0, part1, part2, part3, part4, part5, part6, part7: uint256
+  state settled, other, %s: uint256
   external pay(debt: UInt, worth: UInt, price: UInt, interest: UInt, most: UInt) {
     require price > 0
     let payment = min ? { 10000 * debt * 10^18 <= 6000 * worth * price + 3700 * payment * 10^18 }
-    require payment <= part0 + part1 + part2 + part3 + part4 + part5 + part6 + part7
+    require payment <= %s
     let served = max ? { served * price <= payment * interest }
     require served <= most
     if interest > most { other = served }
     if 10000 * debt * 10^18 <= 6000 * worth * price { settled = payment }
-    return (payment, served, part0, part1, part2, part3, part4, part5, part6, part7)
+    return (payment, served, %s)
   }
 }
 """
@@ -347,22 +347,27 @@ class Hints(unittest.TestCase):
     def test_a_join_names_a_condition_that_lives_in_memory(self):
         """Each arm knows the condition of its branch, and the checker writes its value then. So the join has to name this
         word, also if the stack was too short and the code keeps it in memory. Else the arms differ where they meet."""
-        real, seen = hints.decided, []
+        real, seen = hints.decided, set()
 
         def decided(g, terms, branch, between, held=()):
             out = real(g, terms, branch, between, held)
-            # a graph without words in memory does not say so
-            if (condition := g.blocks[branch].term[1]) in getattr(g, "spilled", {}):
-                seen.append(condition in out)
+            condition = g.blocks[branch].term[1]
+            self.assertIn(condition, out)
+            seen.add("memory" if condition in getattr(g, "spilled", {}) else "stack")
             return out
+
         with tempfile.TemporaryDirectory() as folder, patch.object(hints, "decided", decided):
             path = pathlib.Path(folder, "Sold.hence")
-            path.write_text(SOLD)
-            # No method writes the parts, so they would stand in the code and leave enough room on the stack.
-            codegen.compile(stock.lower(json.loads(core.specification(path)))[0],
-                            codegen.Options(packing=False, fixed=False), library={})
-        self.assertTrue(seen, "no branch of this source tests a word in memory any more")
-        self.assertTrue(all(seen))
+            # Vary the live set across the spill threshold. Keep the parts in storage.
+            for count in (8, 12, 16):
+                parts = [f"part{i}" for i in range(count)]
+                fields = ", ".join(parts)
+                path.write_text(SOLD % (fields, " + ".join(parts), fields))
+                codegen.compile(stock.lower(json.loads(core.specification(path)))[0],
+                                codegen.Options(packing=False, fixed=False), library={})
+                if len(seen) == 2:
+                    break
+        self.assertEqual(seen, {"stack", "memory"})
 
     def test_a_word_that_differs_where_paths_meet_is_named(self):
         """A chain of caps before a root. The last cap was chosen on the way to the loop and is needed in each round, so the

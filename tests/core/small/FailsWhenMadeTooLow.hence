@@ -1,4 +1,4 @@
-// REFUSED condition
+// REFUSED unrepresentable
 // As FailsWhenMade, but the bound is one too low: with i = 3 the constructor does not fail and writes 4.
 contract FailsWhenMadeTooLow {
   state a: UInt
