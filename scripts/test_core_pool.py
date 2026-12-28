@@ -37,7 +37,7 @@ class Worlds:
         self.pair, self.ref = pair(node, people), simulate.World()
         for p in people:
             self.ref.ether[p] = 10**24
-        self.specs, self.gone, self.gas, self.count = {}, {}, {}, {True: 0, False: 0}
+        self.specs, self.fields, self.gas, self.count = {}, {}, {}, {True: 0, False: 0}
 
     def deploy(self, sender, spec, out, *args, value=0):
         nonce = int(self.node.rpc("eth_getTransactionCount", chain.address(sender), "latest"), 16)
@@ -46,7 +46,7 @@ class Worlds:
         b = self.ref.deploy(spec, sender, *args, value=value)
         a, r = self.pair.deploy(sender, out, interp.words(single.encoded(spec["constructor"]["inputs"], args)), value)
         assert a == b, "deployment differs"
-        self.specs[a], self.gone[a] = spec, single.computed_fields(spec, out)
+        self.specs[a], self.fields[a] = spec, single.field_plan(spec, out)
         self.compare()
         return a
 
@@ -69,12 +69,14 @@ class Worlds:
         b = interp.create_address(a, self.pair.world.at(a).nonce)
         self.ref.next = b-1
         self.pair.places[b], self.specs[b], self.ref.at[b] = out.places, spec, simulate.Contract(spec)
+        self.fields[b] = single.field_plan(spec, out)
         return b
 
     def compare(self):
         for a in self.specs:
             got = {(f, k): v for (_, k, f), v in self.pair.world.at(a).storage.items() if v}
-            want = {k: v for k, v in single.stored(self.specs[a], self.ref.at[a].state).items() if k[0] not in self.gone.get(a, ())}
+            gone, split = self.fields[a]
+            want = {k: v for k, v in single.stored(self.specs[a], self.ref.at[a].state, split).items() if k[0] not in gone}
             assert got == want, f"state of {self.specs[a]['name']}: {got}, specification {want}"
             ether = int(self.node.rpc("eth_getBalance", chain.address(a), "latest"), 16)
             assert ether == self.pair.world.at(a).balance == self.ref.ether.get(a, 0), f"ether of {self.specs[a]['name']}"

@@ -57,7 +57,7 @@ def Package.tabled (P : Package) : Bool := P.places.all fun (name,p) => P.owns n
 def Spec.Ty.forms (t : Spec.Ty) : List (List Piece) :=
   t.pieces :: match t with
     | .text most => [if most < 32 then [.head] else [.head,.long]]
-    | _ => []
+    | _ => [[.compact,.spill]]
 
 /-- This part of the table has a cell of its own for every key, and the words of a long string for every index. -/
 def Package.hosts (P : Package) (t : Spec.Table) (part : Piece) : Bool :=
@@ -75,6 +75,7 @@ def bitsBelow (b : Nat) : Nat := (b-1).log2+1
 /-- How many bits of its word this place takes. The type of a table and the invariants limit its values. A number
 without such a limit needs a word of its own. -/
 def Package.room (P : Package) (T : String) (p : Place) : Nat := match p.part with
+  | .compact => 65
   | .whole => match P.spec.tables.filter (·.name == T) with
     | [t] => ((t.limit P.spec).map bitsBelow).getD 256
     | _ => 256

@@ -154,6 +154,7 @@ theorem Package.Parted.ranges (h : P.Parted) {x y : String × Place} {e f : Nat}
 theorem Package.room_pos (T : String) (p : Place) : 0 < P.room T p := by
   unfold Package.room
   split
+  · decide
   · split
     · next t _ => cases t.limit P.spec with
       | none => decide
@@ -246,11 +247,12 @@ theorem bitsBelow_lt {v b : Nat} (h : v < b) : v < 2^bitsBelow b := by
   have : v ≤ b-1 := by omega
   exact Nat.lt_of_le_of_lt this Nat.lt_log2_self
 
-/-- A place that leaves room for others belongs to the only table of its name, and this table has a limit. -/
-theorem Package.room_limit {T : String} {p : Place} (narrow : P.room T p < 256) : p.part = .whole ∧
+/-- An ordinary place that leaves room for others belongs to the only table of its name, and this table has a limit. -/
+theorem Package.room_limit {T : String} {p : Place} (plain : p.part ≠ .compact) (narrow : P.room T p < 256) : p.part = .whole ∧
     ∃ t b, P.spec.tables.filter (·.name == T) = [t] ∧ t.name = T ∧ t.limit P.spec = some b ∧ P.room T p = bitsBelow b := by
   unfold Package.room at narrow ⊢
   split at narrow
+  · exact absurd ‹p.part = .compact› plain
   · next whole =>
     refine ⟨whole,?_⟩
     split at narrow
@@ -271,7 +273,10 @@ theorem only_table {ts : List Spec.Table} {T : String} {t u : Spec.Table} (one :
 /-- In a state that a call can find, a value fits its place whatever words its keys are. -/
 theorem Package.room_proper {s : Spec.State} (good : Spec.Proper P.spec s) {T : String} {p : Place} (narrow : P.room T p < 256)
     {ks : List Nat} (small : ∀ k ∈ ks, k < modulus) : p.part.of (s T ks) < 2^P.room T p := by
-  obtain ⟨whole,t,b,one,name,limit,is⟩ := P.room_limit narrow
+  by_cases short : p.part = .compact
+  · simp only [Package.room,short,Piece.of,Piece.escape]
+    by_cases bound : s T ks < 2^65 - 1 <;> simp [bound] <;> omega
+  obtain ⟨whole,t,b,one,name,limit,is⟩ := P.room_limit short narrow
   rw [is,whole]
   change s T ks < _
   by_cases z : s T ks = 0
@@ -291,18 +296,17 @@ theorem Package.Parted.fitting (h : P.Parted) {s : Spec.State} (valid : Spec.Val
     exact .inr ⟨x,h.alone hx wide⟩
   have narrow (y) (hy : y ∈ P.among c.entry c.field) : P.room y.1 y.2 < 256 := Nat.not_le.mp fun le => wide ⟨y,hy,le⟩
   refine .inl fun y hy => ?_
-  obtain ⟨whole,u,b,one,called,limit,is⟩ := P.room_limit (narrow y hy)
+  by_cases short : y.2.part = .compact
+  · simp only [Package.room,short,Exec.spread,Piece.at,Piece.keys,Piece.of,Piece.escape]
+    split <;> omega
+  obtain ⟨whole,u,b,one,called,limit,is⟩ := P.room_limit short (narrow y hy)
   have fit : Spec.Bounded (u.keys.map (·.bound)) c.keys := by
     by_cases e : x = y
     · subst e; exact only_table one mem name ▸ keys
-    obtain ⟨_,v,_,only,_⟩ := P.room_limit (narrow x hx)
-    have : t = v := only_table only mem name
-    subst this
-    have same := h.ranges hx hy e
-    unfold Package.ranges at same
-    rw [one,only] at same
-    have same : t.keys.map (·.bound) = u.keys.map (·.bound) := (List.cons.inj same).1
-    exact same ▸ keys
+    have m : t.keys.map (·.bound) ∈ P.ranges x.1 :=
+      List.mem_map.mpr ⟨t,List.mem_filter.mpr ⟨mem,by simpa using name⟩,rfl⟩
+    rw [h.ranges hx hy e,Package.ranges,one,List.map_cons,List.map_nil,List.mem_singleton] at m
+    exact m ▸ keys
   rw [is,whole]
   change s y.1 c.keys < _
   exact bitsBelow_lt (called ▸ Spec.Low.valid valid _ _ _ fit b limit)

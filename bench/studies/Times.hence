@@ -1,0 +1,15 @@
+contract Times {
+  state rate, until: UInt
+  invariant rate <= 10000
+
+  external set(r: UInt, t: UInt) {
+    require r <= 10000
+    rate = r
+    until = t
+  }
+
+  external stop() { until = now }
+  external quote() { return if now < until then rate else 0 }
+  external limit() { return if now < until then rate + 1 else rate }
+  external deadline() { return until }
+}

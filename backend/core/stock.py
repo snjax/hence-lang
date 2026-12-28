@@ -300,6 +300,7 @@ class Stock:
         for m in methods:
             whole = whole | self.scan(m["body"])
         self.locked = whole.calls
+        self.assignments = {f for f, k in whole.writes if k == "set"} - {f for f, k in whole.writes if k != "set"}
         windows = []
 
         def walk(steps):
@@ -1502,6 +1503,8 @@ def lower(spec, gone=None, clock=None, slots=False, *, estimates=True):
     if not slots:
         s.notes = told(s, spec, gone, clock)
     program.others = () if slots else tuple(partial(lower, source, gone | {t: sums}, clock, estimates=estimates) for t, *sums in computed.candidates(spec, gone))
+    program.clock = clock
+    program.assignments = frozenset(s.assignments - {f for f, k in scan(spec["constructor"]["body"]).writes if k != "set"})
     program.notes, program.tops = s.notes, share.widths(spec, [t["name"] for t in source["tables"] if texts.is_text(t["value"])])
     return program, s.notes
 

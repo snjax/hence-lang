@@ -40,6 +40,7 @@ class Options:
     byte_price: float = 0       # gas for a byte of code. Without it `runs` sets the price, for each method
     results: int = 2            # words that a repeated piece may hand back, up to 6
     forward: bool = True        # pass a shared storage word across internal calls
+    deadlines: bool = True      # pack time fields with a full-width escape
 
     @property
     def weight(self):
@@ -890,6 +891,26 @@ def composed(program, options, places, library):
     if options.fixed and places is None:
         from .choose import gather
         program = gather(program, options, library)
+    if options.packing and places is None and options.deadlines:
+        from . import deadlines
+        fields, candidate = deadlines.select(program, options)
+        if fields:
+            # Repeated escape tests make sharing code more valuable.
+            price = options.byte_price or min(4, 3*Options.runs/options.runs)
+            try:
+                out = packed(deadlines.encode(candidate, fields), replace(options, byte_price=price), places, library)
+            except ir.IRError:
+                pass
+            else:
+                if len(out.creation) <= START - 32*len(founder(program).words()):
+                    for f in fields:
+                        out.hints["places"][f+".low"]["part"] = "compact"
+                        out.hints["places"][f+".spill"]["part"] = "spill"
+                    return out
+    return packed(program, options, places, library)
+
+
+def packed(program, options, places, library):
     if options.packing and places is None:
         from .share import share
         program = share(program, options)

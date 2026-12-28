@@ -155,7 +155,13 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
       rw [is_long,Piece.long_keys,Piece.long_at,Piece.long_at] at this
       rw [← List.nil_append [j],Piece.long_at,Piece.long_at]
       exact this
-  · cases form
+  · rw [List.mem_singleton] at form
+    subst form
+    have lo := each .compact List.mem_cons_self nofun
+    have hi := each .spill (by simp) nofun
+    simp only [Piece.of] at lo hi
+    by_cases a : s t.name ks < Piece.escape <;> by_cases b : u t.name ks < Piece.escape <;>
+      simp [a,b] at lo hi <;> omega
 
 /-- No value of an expression with a cap exceeds it, in a typed state where the rules hold. -/
 theorem Spec.Expr.cap_le {tables : List Spec.Table} {rules : List Spec.Rule} {e : Spec.Expr} {m : Nat}

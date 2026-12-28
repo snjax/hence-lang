@@ -639,7 +639,8 @@ def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_imp
   ``implies_true,``and_true,``List.map_cons,``List.map_nil,``Spec.bool_num,``Spec.both_num,
   ``Spec.num_both_not,``Spec.num_both_yes,``Spec.num_either_yes,``Spec.num_either_not,``ne_eq,
   ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
-  ``List.drop_zero,``Piece.keys_whole,``Piece.keys_length,``Piece.keys_word,``Piece.keys_head,``Piece.at_whole,
+  ``List.drop_zero,``Piece.keys_compact,``Piece.keys_spill,``Piece.at_compact,``Piece.at_spill,
+  ``Piece.keys_whole,``Piece.keys_length,``Piece.keys_word,``Piece.keys_head,``Piece.at_whole,
   ``Piece.at_length,``Piece.at_word,``Piece.at_head,``Piece.at_long,``Piece.keys_long,``List.getLast?_singleton,
   ``List.getLast?_cons_cons,``List.dropLast_singleton,``List.dropLast_cons_cons,``Option.getD_some]
 
@@ -3626,8 +3627,9 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
     if t.isAppOfArity ``Eq 3 && (t.getArg! 1).isAppOf ``Piece.of && !turnsRound rules (t.getArg! 1) (t.getArg! 2) then
       rules := rules.push (t.getArg! 1,t.getArg! 2)
       known := known.push (.fvar h)
-  -- A no-op path can leave an entire cell in the initial state, even in a package with strings.
-  for g in ← compute each [``Exec.putWords,``Exec.spread,``Piece.at_whole,``Piece.keys_whole] known do
+  -- A no-op path can leave a whole cell or the secondary word of a compact field untouched.
+  for g in ← compute each [``Exec.putWords,``Exec.spread,``Piece.at_whole,``Piece.keys_whole,
+      ``Piece.at_compact,``Piece.keys_compact,``Piece.at_spill,``Piece.keys_spill] known do
     for g in ← pieces g do same g
   for g in ← compute each_long [``Exec.putWords,``Exec.spread,``Piece.at_long,``Piece.keys_long,``List.dropLast_singleton,
       ``List.dropLast_cons_cons,``List.getLast?_singleton,``List.getLast?_cons_cons,``Option.getD_some] known do
@@ -4409,6 +4411,43 @@ where
     if e.isAppOfArity ``World.Frame.data 1 then some ``Exec.Buf.data
     else if e.isAppOfArity ``Exec.Val.buf 2 && e.appArg!.isConstOf ``Exec.Buf.code then some ``Exec.Buf.code else none
 
+private theorem escaped {x m : Nat} (h : (if x < m then x else m) = m) : ¬x < m := by
+  intro a
+  exact (Nat.ne_of_lt a) ((ite_eq_left a).symm.trans h)
+
+private theorem uncapped_word {x m : Nat} (h : ¬(if x < m then x else m) = m) : x < m := by
+  exact Classical.byContradiction fun a => h (ite_eq_right a)
+
+/-- Resolve a capped word once, before copying the decoder into arithmetic and loop facts. -/
+private def uncap (g : MVarId) (reads : Array Expr) : MetaM (Option (MVarId × Array Expr)) := g.withContext do
+  let mut tests := #[]
+  let mut touched := #[]
+  for d in ← getLCtx do
+    let t ← instantiateMVars d.type
+    let some (_,a,b) := (t.not?.getD t).eq? | continue
+    for (val,cap,rev) in [(a,b,false),(b,a,true)] do
+      unless val.isAppOfArity ``ite 5 && val.appArg! == cap do continue
+      let c := val.getArg! 1
+      unless c.isAppOfArity ``LT.lt 4 && (c.getArg! 0).isConstOf ``Nat && c.appArg! == cap && c.getArg! 2 == val.getArg! 3 do continue
+      let no := t.not?.isSome
+      let mut h := d.toExpr
+      if rev then h ← mkAppM (if no then ``Ne.symm else ``Eq.symm) #[h]
+      tests := tests.push (← mkAppM (if no then ``uncapped_word else ``escaped) #[h])
+      touched := touched.push c
+  if tests.isEmpty then return some (g,#[])
+  let mut goal := g
+  let mut known := #[]
+  for proof in tests do
+    let (h,next) ← note goal proof `bound
+    known := known.push (.fvar h)
+    goal := next
+  for d in ← getLCtx do
+    if reads.any (·.containsFVar d.fvarId) then continue
+    unless (d.type.find? fun e => e.isAppOfArity ``ite 5 && touched.contains (e.getArg! 1)).isSome do continue
+    let some (_,next) ← simpFact goal d.fvarId false [``if_true,``if_false] known | return none
+    goal := next
+  return some (goal,known)
+
 /-- Splits what is known at the end of a path into facts about words. -/
 private def prepareWords (k : Known) (g : MVarId) (path : FVarId) (more : Array Expr := #[]) :
     MetaM (Option (MVarId × Array Expr)) := do
@@ -4439,7 +4478,8 @@ private def prepareWords (k : Known) (g : MVarId) (path : FVarId) (more : Array 
       let some g ← scatter (← g.tryClear path) newest `test | return none
       pure g
   let some g ← alternatives g | return none
-  return some (g,reads)
+  let some (g,tests) ← uncap g reads | return none
+  return some (g,reads ++ tests)
 
 /-- Two entries with several keys have one slot if all their keys agree. `Lowered.same` says it with numbers. -/
 private theorem both_flags (p q : Prop) [Decidable p] [Decidable q] :

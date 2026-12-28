@@ -13,7 +13,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 import re
 
-from . import ir, opt
+from . import ir, layout, opt
 from .ir import Node
 
 NAME = re.compile(r"[A-Za-z_$][\w$.'~]*")
@@ -302,8 +302,20 @@ def extract(program, ps, name):
 
 class Look:
     """Bytes and gas of a program whose bodies are simplified, each for as long as it stays the same."""
-    def __init__(self, once):
+    def __init__(self, once, families):
         self.once, self.kept, self.version = once, {}, {}
+        # Extraction never changes a word layout. Only offsets inside records matter here.
+        self.places = {}
+        if any(len(w) > 1 for f in families.values() for w in f.words):
+            for k, f in families.items():
+                fields, _ = layout.pack(f.fields, False, f.words)
+                self.places[k] = layout.Place(k, "", 0, f.keys, fields)
+
+    def stores(self, nodes):
+        """Price the writes that survive gathering. A new call can split a packed update."""
+        if any(n.op == "sstore" for n in nodes):
+            nodes = opt.gather(nodes, self.places)
+        return [replace(n, blocks=tuple(self.stores(b) for b in n.blocks)) if n.blocks else n for n in nodes]
 
     def body(self, program, where, nodes, shared):
         """The simplified statements of this body, together with those of the functions that it expands."""
@@ -318,7 +330,7 @@ class Look:
         if self.kept.get(where, (None,))[0] != key:
             names = opt.Names()
             made = opt.optimize(opt.simplify(opt.inline(program, nodes, names, shared=shared), names), names)
-            self.kept[where] = key, made, cost(made, self.once)
+            self.kept[where] = key, self.stores(made) if self.places else made, cost(made, self.once)
         return self.kept[where][1:]
 
     def gas(self, nodes, inside):
@@ -327,7 +339,16 @@ class Look:
         for n in nodes:
             if n.op == "note":
                 continue
-            total += GAS.get(n.op, 3) + 3*len(n.args) + (42 if n.op in ("sload", "sstore") and len(n.args) > (n.op == "sstore") else 0)
+            total += GAS.get(n.op, 3) + 3*len(n.args)
+            if n.op in ("sload", "sstore"):
+                fields = n.attrs.get("fields", ())
+                if len(n.args) > (max(1, len(fields)) if n.op == "sstore" else 0):
+                    total += 42
+                if fields:
+                    place = self.places[n.attrs["family"]]
+                    at = place.field(fields[0]).offset
+                    if any(f.offset == at and f.name not in fields for f in place.fields):
+                        total += GAS["sload"] + 10  # preserve the other bits with a warm read and a mask
             if n.op == "invoke":
                 total += ENTER + MOVE*(len(n.args)+len(n.out)) + inside[n.attrs["function"]]
             ways = [self.gas(b, inside) for b in n.blocks if b[-1].op != "revert"]
@@ -361,7 +382,7 @@ def share(program, price, barred=(), least=20, results=OUTPUTS, once=False):
     """The program with functions for all pieces that pay for their calls. `price` is that of a byte in gas. A piece hands back
     at most as many words as `results` says. `once`: equal refusals stand once in the code anyway."""
     program = copied(program)
-    look, refused, now, version = Look(once), set(), None, 0
+    look, refused, now, version = Look(once, program.families), set(), None, 0
     while True:
         for (guess, *_), ps, key in ranked(program, price, barred, results, once):
             if guess < least:

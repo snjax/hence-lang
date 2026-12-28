@@ -506,7 +506,7 @@ theorem Sized.of_proper (h : Spec.Proper P.spec s) : Sized P s := by
     obtain ⟨⟨m,found,rfl⟩,_⟩ := e
     obtain ⟨i,mem,is⟩ := List.exists_of_findSome?_eq_some found
     exact Nat.lt_succ_of_le (Spec.Rule.below_le is (h.1.2 i mem))
-  · rw [spread_of _ _ (by rw [(P.room_limit narrow).1]; decide)]
+  · rw [spread_of _ _ (by intro e; simp [Package.room,e] at narrow)]
     exact P.room_proper h narrow small
   simp only [Package.limit,Option.filter_eq_some_iff,Option.bind_eq_some_iff] at e
   obtain ⟨⟨u,find,bound⟩,_⟩ := e

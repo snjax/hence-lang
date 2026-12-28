@@ -330,7 +330,7 @@ def answered(m, result):
     return encoded(m["outputs"], result if isinstance(result, tuple) else (result,) if m["outputs"] else ())
 
 
-def stored(spec, state):
+def stored(spec, state, split=()):
     """The reference's state as words: a string is its length and its data."""
     kinds, out = {t["name"]: t["value"] for t in spec["tables"]}, {}
     for (table, keys), v in state.items():
@@ -339,6 +339,10 @@ def stored(spec, state):
             out[table+".length", keys] = len(text)
             for i in range(0, len(text), 32):
                 out[f"{table}.{i//32}", keys] = int.from_bytes(text[i:i+32].ljust(32, b"\0"), "big")
+        elif table in split:
+            escape = (1 << 65) - 1
+            out[table+".low", keys] = min(v, escape)
+            out[table+".spill", keys] = v if v >= escape else 0
         else:
             out[table, keys] = v
     return {k: v for k, v in out.items() if v}
@@ -376,13 +380,16 @@ def logs(spec, address, items):
     return out
 
 
-def computed_fields(spec, out):
-    """The fields without a place. They show only in what the methods return. `chain.Pair` looks for the others, in the storage
-    or in the code."""
+def field_plan(spec, out):
+    """Identify computed values and check that each compact value has both pieces."""
+    places = out.hints["places"]
+    split = {k.removesuffix(".low") for k, p in places.items() if p.get("part") == "compact"}
+    assert {k for k, p in places.items() if p.get("part") == "spill"} == {k+".spill" for k in split}
     there = {f.name for p in out.places.values() for f in p.fields} | {field for _, _, (_, field, _) in out.holes}
-    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-there
+    assert {k+suffix for k in split for suffix in (".low", ".spill")} <= there
+    gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-there-split
     assert gone <= {t for t, *_ in computed.candidates(spec, {})}, f"no slot for {gone}"
-    return gone
+    return gone, split
 
 
 def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
@@ -392,12 +399,12 @@ def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
     pair, ref = pair(node, PEOPLE[:3]), simulate.World()
     for p in PEOPLE[:3]:
         ref.ether[p] = 10**24
-    gone = computed_fields(spec, out)
+    gone, split = field_plan(spec, out)
     stats = {"ok": 0, "reverted": 0, "stuck": 0, "large": 0, "unjudged": 0, "gas": 0}
 
     def same_state(a, b):
         got = {(f, k): v for (_, k, f), v in pair.world.at(a).storage.items() if v}
-        want = {k: v for k, v in stored(spec, ref.at[b].state).items() if k[0] not in gone}
+        want = {k: v for k, v in stored(spec, ref.at[b].state, split).items() if k[0] not in gone}
         assert got == want, f"state {got}, specification {want}"
     for _ in range(60):
         args = first or arguments(rng, spec["constructor"]["inputs"], {}, PEOPLE)

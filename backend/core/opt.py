@@ -610,7 +610,11 @@ def gather(nodes, places):
                 isinstance(x, int) and isinstance(y, int) and x != y for x, y in zip(b[2], at[2])))
             waiting.setdefault(at, []).append(n)
             continue
-        if n.op in ENDS and n.op != "revert":
+        if n.op == "sload":
+            # A logical load sees just its own field, even in a shared word.
+            # A later update to this key can still join pending writes.
+            flush(lambda b: not any(same_field(w, n) for w in waiting[b]))
+        elif n.op in ENDS and n.op != "revert":
             flush()
         else:
             flush(lambda b: not watches(n, b[0]))

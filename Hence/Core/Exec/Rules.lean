@@ -368,6 +368,10 @@ simproc_decl text_known (Abi.text (Abi.unpack _)) := fun e => do
 
 /-! Strings are seen as a length and a few words. -/
 
+@[core_flow,core_word] theorem piece_compact (v : Nat) :
+    Piece.compact.of v = if v < 36893488147419103231 then v else 36893488147419103231 := rfl
+@[core_flow,core_word] theorem piece_spill (v : Nat) :
+    Piece.spill.of v = if v < 36893488147419103231 then 0 else v := rfl
 @[core_flow,core_word] theorem piece_whole (v : Nat) : Piece.whole.of v = v := rfl
 @[core_flow] theorem piece_ite (p : Piece) (q : Prop) [Decidable q] (a b : Nat) :
     p.of (if q then a else b) = if q then p.of a else p.of b := by split <;> rfl

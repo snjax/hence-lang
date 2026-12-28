@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from backend.core import cfg, codegen, evm, forward, ir, layout, nat, opt, outline as pieces
+from backend.core import cfg, codegen, deadlines, evm, forward, ir, layout, nat, opt, outline as pieces
 from backend.core.identity import identity
 from backend.core.outline import share as outline
 
@@ -229,6 +229,54 @@ class SharedReads(unittest.TestCase):
         self.assertEqual([n.op for n in opt.clean(methods[1].body)], ["invoke", "return"])
 
 
+class Deadlines(unittest.TestCase):
+    def fixture(self, body, clock=None):
+        field = ir.Family("time", fields=(("time", 256),))
+        return ir.Program("Test", families={"time": field}, logical=True, clock=clock,
+                          assignments=frozenset({"time"}), methods=[ir.Method("use", body=body+[ir.Node("return")])])
+
+    def test_clock_bound_only_applies_to_timestamps(self):
+        for clock, comparisons in [(None, 2), (64, 1), (65, 2)]:
+            n = ir.Node
+            body = [n("timestamp", ("block",)), n("sstore", args=("block",), attrs=deadlines.at("time")),
+                    n("sstore", args=(2**256-1,), attrs=deadlines.at("time"))]
+            p = self.fixture(body, clock)
+            self.assertEqual(list(deadlines.candidates(p)), [("time", "time")])
+            code = deadlines.encode(p, ("time",)).methods[0].body
+            self.assertEqual([t.args for t in code if t.op == "lt"],
+                             [(v, deadlines.ESCAPE) for v in ("block", 2**256-1)[-comparisons:]])
+            self.assertEqual([t.attrs["field"] for t in code if t.op == "sstore"], ["time.low"]*2)
+            for attr, value in [("version", 1), ("follows", {"test": "next"})]:
+                setattr(p, attr, value)
+                self.assertEqual(deadlines.select(p, codegen.Options())[0], ())
+                setattr(p, attr, None)
+            p.assignments = frozenset()
+            self.assertFalse(list(deadlines.candidates(p)))
+
+    def test_cached_load_does_not_cross_effects(self):
+        n = ir.Node
+        load = lambda v: n("sload", (v,), attrs=deadlines.at("time"))
+        branch = n("if", args=("a",), blocks=([n("sstore", args=(1,), attrs=deadlines.at("time")), n("yield")],
+                                                [n("yield")]))
+        loop = n("loop", attrs={"vars": ()}, blocks=([load("d"), n("break")],))
+        p = self.fixture([load("a"), load("b"), branch, load("c"), loop, load("e")])
+        code = deadlines.encode(p, ("time",)).methods[0].body
+        self.assertEqual([t.out for t in code if t.op == "copy"], [("b",)])
+        self.assertEqual([t.out for t in code if t.op == "if" and t.out], [("a",), ("c",), ("e",)])
+        self.assertEqual(next(t for t in code if t.op == "loop").blocks[0][0].op, "sload")
+
+    def test_loop_annotation_indices(self):
+        loads = [deadlines.at("rate") for _ in range(11)]
+        loads[1] = deadlines.at("time")
+        n = ir.Node("note", attrs=dict(loads=loads, law="$l1 < $l10 and $l10 <= $l1"))
+        result = deadlines.note(n, ("time",))
+        it = f"ite($l1 = {deadlines.ESCAPE}, $l11, $l1)"
+        self.assertEqual(result.attrs["law"], f"{it} < $l10 and $l10 <= {it}")
+        self.assertEqual(result.attrs["loads"][1], deadlines.at("time.low"))
+        self.assertEqual(result.attrs["loads"][11], deadlines.at("time.spill"))
+        self.assertEqual(loads[1], deadlines.at("time"))
+
+
 class PackedWrites(unittest.TestCase):
     places = {"book": layout.Place("book", "direct", 0, ("uint8",),
                                    (layout.Field("x", 0, 0, 128), layout.Field("y", 0, 128, 128)))}
@@ -238,6 +286,23 @@ class PackedWrites(unittest.TestCase):
         at = {"family": "book", "field": field}
         return [ir.Node("sload", (old,), (key,), at), ir.Node("add", (new,), (old, amount)),
                 ir.Node("sstore", (), (key, new), at)]
+
+    def test_inline_estimate(self):
+        book = ir.Family("book", ("uint8",), (("x", 128), ("y", 128)), words=(("x", "y"),))
+        look = pieces.Look(False, {"book": book})
+        pair = [self.update("i", "x", 1)[-1], self.update("i", "y", 2)[-1]]
+        together = look.gas(look.stores(pair), {})
+        apart = sum(look.gas(look.stores([n]), {}) for n in pair)
+        self.assertLess(together, apart)
+
+    def test_intervening_field_read(self):
+        first = self.update("i", "x", 1)[-1]
+        last = self.update("i", "y", 2)[-1]
+        for field, writes in (("x", 2), ("y", 1)):
+            load = ir.Node("sload", ("v",), ("j",), {"family": "book", "field": field})
+            code = opt.gather([first, load, last], self.places)
+            self.assertEqual(sum(n.op == "sstore" for n in code), writes)
+            self.assertEqual(code[0].op, "sstore" if field == "x" else "sload")
 
     def test_aliases(self):
         # Write x[i], then x[j], then y[i]. Keys may coincide at run time.

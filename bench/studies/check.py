@@ -45,9 +45,17 @@ def replay(name, cases):
         steps = [(data, {"from": sender, "data": selectors[sig] + data}) for sig, data, _ in cases]
         result = gas.replayed(rpc, init, b"", steps, True)
     assert len(result["calls"]) == len(cases)
+    wide = False
     for c, (sig, data, expected) in zip(result["calls"], cases):
         answer = "0x" if expected in (None, "") else f"0x{expected:064x}"
         assert c["ok"] == (expected is not None) and c["output"] == answer, (sig, data, c)
+        if name == "Times" and sig in (b"set(uint256,uint256)", b"stop()"):
+            incoming = bool(data) and int(data[-64:], 16) >= 2**65-1
+            writes = 1 + int(wide or incoming)
+            assert len(c["slots"]) == writes and all(pair[1] == 1 for pair in c["slots"].values()), c["slots"]
+            wide = incoming
+        if name == "Times" and sig == b"deadline()":
+            assert len(c["slots"]) == (1 if expected < 2**65-1 else 2)
         if name == "Select" and sig == b"quote(uint256)" and expected is not None:
             assert len(c["slots"]) == 3 and c["parts"]["sload"] <= 6400
     print(f"{name:8} {result['birth']['size']} bytes, {len(cases)} ABI cases")
@@ -85,6 +93,20 @@ def select():
     replay("Select", cases)
 
 
+def times():
+    """The deadline and the value before it fit even when their ABI encoding fills a word."""
+    escape = 2**65-1
+    cases = []
+    for t in (0, 2**64, escape-1, escape, escape+1, 2**256-1, 2):
+        future = t > gas.START + 100
+        cases.extend([(b"set(uint256,uint256)", f"{17:064x}{t:064x}", ""),
+                      (b"deadline()", "", t), (b"quote()", "", 17 if future else 0),
+                      (b"limit()", "", 18 if future else 17)])
+    cases.extend([(b"set(uint256,uint256)", f"{4:064x}{escape:064x}", ""),
+                  (b"stop()", "", ""), (b"quote()", "", 0), (b"limit()", "", 4)])
+    replay("Times", cases)
+
+
 if __name__ == "__main__":
     run.toolchain.activate()
     for contract in ("Quote", "Steps", "Gated"):
@@ -93,3 +115,4 @@ if __name__ == "__main__":
     coins()
     scale()
     select()
+    times()

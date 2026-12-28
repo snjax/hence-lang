@@ -156,7 +156,7 @@ theorem word_lt (i v : Nat) : (Piece.word i).of v < 2^256 := by
 theorem of_zero (p : Piece) : p.of 0 = 0 := by
   have none_ : unpack 0 = [] := by rw [unpack]; rfl
   cases p with
-  | whole => rfl
+  | whole | compact | spill => rfl
   | length => change (unpack 0).length = 0; rw [none_]; rfl
   | word i =>
     change read 32 ((unpack 0).drop _) = 0
@@ -169,6 +169,10 @@ theorem of_zero (p : Piece) : p.of 0 = 0 := by
   | long => rfl
 
 /-! Every part but the words of a long string has the keys of its table and needs no index. -/
+theorem keys_compact (ks : List Nat) : Piece.compact.keys ks = ks := rfl
+theorem keys_spill (ks : List Nat) : Piece.spill.keys ks = ks := rfl
+theorem at_compact (ks : List Nat) (v : Nat) : Piece.compact.at ks v = Piece.compact.of v := rfl
+theorem at_spill (ks : List Nat) (v : Nat) : Piece.spill.at ks v = Piece.spill.of v := rfl
 theorem keys_whole (ks : List Nat) : Piece.whole.keys ks = ks := rfl
 theorem keys_length (ks : List Nat) : Piece.length.keys ks = ks := rfl
 theorem keys_word (i : Nat) (ks : List Nat) : (Piece.word i).keys ks = ks := rfl
@@ -192,6 +196,7 @@ theorem at_zero (p : Piece) (ks : List Nat) : p.at ks 0 = 0 := by
     have none_ : unpack 0 = [] := by rw [unpack]; rfl
     change (if (unpack 0).length < 32 then 0 else _) = 0
     rw [none_,if_pos (by decide)]
+  | compact | spill => rfl
   | whole => exact of_zero .whole
   | length => exact of_zero .length
   | word i => exact of_zero (.word i)
@@ -366,12 +371,13 @@ theorem spelled (p : Piece) {n v : Nat} (bs : List Nat)
     (ok : (bs.all (· < 256) && pack bs == n && (match p with
       | .whole => n | .length => bs.length | .word i => read 32 ((bs.map UInt8.ofNat).drop (32*i))
       | .head => if bs.length < 32 then read 32 (bs.map UInt8.ofNat) + 2*bs.length else 2*bs.length + 1
+      | .compact | .spill => p.of n
       | .long => 0) == v) = true) :
     p.of n = v := by
   simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨small,rfl⟩,rfl⟩ := ok
   cases p with
-  | whole => rfl
+  | whole | compact | spill => rfl
   | length => change (unpack _).length = _; rw [unpack_pack bs small,List.length_map]
   | word i => change read 32 ((unpack _).drop _) = _; rw [unpack_pack bs small]
   | head =>

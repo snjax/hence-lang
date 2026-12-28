@@ -153,6 +153,8 @@ class Program:
     # Sums that need a slot at least to refuse a write at the limit of their type, each with the line of such a write.
     kept: dict = field(default_factory=dict, compare=False)
     estimated: bool = field(default=False, compare=False)    # uses trial rounds before exact root tests
+    clock: int | None = field(default=None, compare=False)  # explicit block-time width, never a bound on calldata
+    assignments: frozenset = field(default_factory=frozenset, compare=False)  # only direct sets, never deltas
     notes: list = field(default_factory=list)       # what the certificate still has to prove, for the reader of a failure
 
 

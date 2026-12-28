@@ -11,6 +11,10 @@ open EVM World World.Execution
 word for its length in bytes and one for every 32 bytes, with zeros behind its end. -/
 inductive Piece where
   | whole
+  /-- A shared field holds the value or an escape code. The second word is zero
+  for a direct value and holds the entire integer for an escape. -/
+  | compact
+  | spill
   | length
   | word (i : Nat)
   /-- A string in its slot as Solidity keeps it: up to 31 bytes from the left and twice the length in the lowest byte. A
@@ -21,8 +25,13 @@ inductive Piece where
   | long
   deriving DecidableEq, Repr
 
+/-- The escape code itself is representable, in the second word. -/
+def Piece.escape : Nat := 2^65 - 1
+
 def Piece.of : Piece → Nat → Nat
   | .whole, v => v
+  | .compact, v => if v < Piece.escape then v else Piece.escape
+  | .spill, v => if v < Piece.escape then 0 else v
   | .length, v => (Abi.unpack v).length
   | .word i, v => read 32 ((Abi.unpack v).drop (32*i))
   | .head, v => if (Abi.unpack v).length < 32 then read 32 (Abi.unpack v) + 2*(Abi.unpack v).length
@@ -187,7 +196,7 @@ theorem _root_.Hence.Core.Piece.at_plain {p : Piece} (h : p ≠ .long) (ks : Lis
     p.keys ks = ks ∧ p.at ks v = p.of v := by
   cases p with
   | long => exact absurd rfl h
-  | whole => exact ⟨rfl,rfl⟩
+  | whole | compact | spill => exact ⟨rfl,rfl⟩
   | length => exact ⟨rfl,rfl⟩
   | word i => exact ⟨rfl,rfl⟩
   | head => exact ⟨rfl,rfl⟩
