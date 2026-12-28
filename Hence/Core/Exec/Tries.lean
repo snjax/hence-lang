@@ -283,18 +283,24 @@ def Package.trials (P : Package) (starts : List Stop) (tries : Nat := 100000) (i
           fresh := runs
   return (found.toList,states.toList.map (·.1),runs)
 
-/-- `trials`, and up to three times more with other calls as long as a method is missing. The rare calls need several steps in the
-right order, and a search that has missed them early seldom finds them by going on. Another one often does. An example that is
-found stays, so a further search takes time only where something is missing and never changes what a report shows already. The
-second one always comes. The others start only as long as all together have taken less than `most` thousand heartbeats, because
-no search finds a method that nobody can call. Heartbeats count the work and no time, so they are the same on every machine. -/
+/-- Keep the first witness found for each method. Give the first history the full search
+depth so it can reach calls with long prerequisites. If that history already spent half
+the default stale-call allowance, divide the guaranteed retry between two independent
+seeds. This keeps a third seed reachable even when evaluating calls is expensive.
+Additional retries start only while total work is below `most` thousand heartbeats. -/
 def Package.searched (P : Package) (starts : List Stop) (seed : Nat := 0) (most : Nat := 300000) :
     IO (List (Option Shown) × List Stop × Nat) := do
   let began ← IO.getNumHeartbeats
   let mut (rows,states,runs) ← P.trials starts (seed := seed)
+  let split := runs ≥ 8000
   for n in [1:4] do
-    if rows.all (·.isSome) || n > 1 && (← IO.getNumHeartbeats) - began ≥ most*1000 then break
-    let (more,others,further) ← P.trials starts (seed := seed + n*2^20)
+    let half := split && n ≤ 2
+    if rows.all (·.isSome) || (!half && n > 1 && (← IO.getNumHeartbeats) - began ≥ most*1000) then break
+    let next := seed + n*2^20
+    let (more,others,further) ← if half then
+      P.trials starts (seed := next) (most := 8000) (work := 1000000)
+    else
+      P.trials starts (seed := next)
     rows := (rows.zip more).map fun (a,b) => a <|> b
     states := states ++ others
     runs := runs + further
