@@ -151,6 +151,32 @@ A field that only the constructor writes may have no slot. In that case `backend
 
 A read is a PUSH, as wide as the type of the field. If only the call says which entry is meant, the code copies it out of a table behind the methods, where the entries stand 33 bytes apart as the data of PUSH32. `runtime.hex` has zeros in all these places, and the constructor fills them. Lean checks that no method writes the field, that every entry has a place, and that each creation fills every place with the entry (`Package.Image`, `Package.Fixed`). Contracts with upgrades, contracts that ask a library and tables with other keys than small enumerations keep such fields in the storage.
 
+### Widths per key
+
+The [placement planner](../scripts/core_lanes.py) can give two entries of the same table different widths. Run it from a checkout after `python3 -B scripts/core_native.py`. Use a new filename for each certificate.
+
+```sh
+python3 -B scripts/core_lanes.py examples/core/ThreePool.hence reserve accrued \
+  --base 7 --certificate Plan.lean
+lake env lean -DwarningAsError=true Plan.lean
+```
+
+The command above checks the selected tables in isolation. Add `--package PATH` to reserve the storage layout of a matching package. Every old slot remains occupied, including those of the selected tables. For example, the beta.3 pool has seven scalar words at slots 0 through 6 and a bank starting at 256. Slots 7 and 8 are available. The certificate records the exact specification, reserved layout and proposed fields. Replaying it uses `native_decide` on the checker alone. The caller must establish that the supplied layout belongs to the deployment.
+
+For [ThreePool](../examples/core/ThreePool.hence), the invariant
+`(reserve[k] + accrued[k]) * unit[k] <= 10^30` bounds each DAI value by `10^30` and each USDC or USDT value by `10^18`. The planner rounds 100 and 60 bits up to 128 and 64, then places the widest fields first. The checker accepts other sufficient widths. The key order is the declaration order of `Coin`.
+
+| Slot | Bits 0–63 | Bits 64–127 | Bits 128–191 | Bits 192–255 |
+| --- | --- | --- | --- | --- |
+| 7 | DAI reserve, low | DAI reserve, high | DAI accrued, low | DAI accrued, high |
+| 8 | USDC reserve | USDT reserve | USDC accrued | USDT accrued |
+
+[Lanes.check](../Hence/Core/Storage/Lanes.lean) accepts whole values with at most 64 key tuples per table. This limits the search. It adds no input restriction to the protocol. Every legal key needs exactly one disjoint bit range, and the type or the invariants must prove its width sufficient. An unbounded `UInt` alone gives no such proof. Each new slot is below the upgrade word. The extended layout must pass `Layout.check` with exactly the original `Layout.risk`. A foreign mapping that would require an extra collision assumption rules out the extension.
+
+For valid states, `Checked.same` proves that the words determine every selected value. `Checked.outside` separates the new slots from existing cells under the original collision premise. `Checked.store` preserves neighbours on a single field update. For a batch, `changes_once` and `Checked.commit` give one call to `EVM.Storage.State.store` per changed word, including all its updated fields, and zero calls for unchanged words. Unused bits stay zero. The batch models the final storage values. Moving writes across an external call or skipping an EVM instruction still requires the bytecode proof to account for observable effects such as reverts and gas.
+
+The tool produces a placement theorem. The released pool uses three words for these six entries, one per coin. Generating and verifying bytecode with key-dependent widths and proving an upgrade from the old representation remain separate tasks. The production certificate still requires `Package.housed`.
+
 ### Cut points
 
 ```json
