@@ -28,6 +28,23 @@ def work(item, kill):
 
 
 class Controls(unittest.TestCase):
+    def test_packed_table(self):
+        """Read and write the two widths in one word, even when the keys arrive out of order."""
+        hints = {"families": [{"class": "scalar", "name": "held", "slot": 7, "fields": [
+            {"name": "held.@1", "offset": 0, "bits": 64, "shift": 128},
+            {"name": "held.@0", "offset": 0, "bits": 128, "shift": 0},
+            {"name": "held.@2", "offset": 0, "bits": 64, "shift": 192}]}], "places": {}, "transient": []}
+        field = {"group": "held", "keys": [["index", 3]], "name": "held", "value": "uint"}
+        spec = examples.placed({"name": "Probe", "tables": [field], "methods": [], "invariants": []}, hints)
+        world = examples.Expected(1, {})
+        world.at[1] = table = examples.Contract(spec)
+        a, b, c = 10**30, 10**18, 1
+        table.state = {("held", (i,)): v for i, v in enumerate((a, b, c))}
+        packed = {7: a | b << 128 | c << 192}
+        self.assertEqual(world.storage(1), packed)
+        solution = examples.Solution(spec, packed)
+        self.assertEqual({key: solution[key] for key in table.state}, table.state)
+
     def test_blind(self):
         core.tactics("compiled")
         report, parts = examples.searched(ROOT / "examples/fixed/Token.hence", [])

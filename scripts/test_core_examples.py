@@ -44,7 +44,7 @@ from backend.core.evm import keccak
 from core_corpus import CORPUS
 from core_expected import RICH, Contract, Expected, Partner, Revert, Solution, Stuck, decoded, standing
 from core_mutants import encoded
-from test_core_stock import pieces
+from test_core_stock import pieces, table_key
 
 # Files without a contract that can be called, sources that the reader or the compiler refuses, and Safes, whose created
 # contract stands in the same file: this test compiles the created ones from their own files. And FeeOnQuotient, whose supply
@@ -377,7 +377,7 @@ def version(path, creation, runtime, hints):
 
 def placed(spec, hints):
     """A specification with the places of its fields, which only the hints know."""
-    there = {f["name"] for where in ("families", "transient") for d in hints[where] for f in d["fields"]}
+    there = {table_key(f["name"], ())[0] for where in ("families", "transient") for d in hints[where] for f in d["fields"]}
     there |= {name for name, p in hints["places"].items() if "code" in p}
     split, limbs = pieces(hints["places"])
     there |= split | limbs

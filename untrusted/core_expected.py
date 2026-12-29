@@ -161,8 +161,9 @@ def home(family, field):
 
 
 def seat(families, name, keys):
-    """The slot of a field, its place in the word and its home, from the hints of a package."""
-    [(d, f)] = [(d, f) for d in families if not d["name"].startswith(upgrade.OLD) for f in d["fields"] if f["name"] == name]
+    """Resolve a logical cell to one field. A scalar slice includes the table key in its name."""
+    [(d, f)] = [(d, f) for d in families if not d["name"].startswith(upgrade.OLD) for f in d["fields"]
+                if stock_test.table_key(f["name"], () if d["class"] == "scalar" else keys) == (name, keys)]
     if d["class"] == "scalar":
         slot = d["slot"] + f["offset"]
     elif d["class"] == "direct":
@@ -175,14 +176,15 @@ def seat(families, name, keys):
     else:
         words = (d["tag"] << 160 | keys[0], *keys[1:]) if d["tagBytes"] == 12 else (d["tag"], *keys)
         slot = (FORCED | hash_words(*words)) ^ f["offset"]
-    return slot, f["shift"], home(d, f)
+    return slot, f, home(d, f)
 
 
 def cells(contract):
     """Slot, place in the word, home and value of all that is not zero and has a slot."""
     for (name, keys), v in stock_test.stored(contract.spec, contract.state).items():
         if name not in contract.spec["gone"] and "code" not in contract.spec["hints"]["places"].get(name, ()):
-            yield *seat(contract.spec["families"], name, keys), v
+            slot, field, place = seat(contract.spec["families"], name, keys)
+            yield slot, field["shift"], place, v
 
 
 def standing(contract, runtime):
@@ -200,6 +202,5 @@ class Solution:
 
     def __getitem__(self, place):
         name, keys = place
-        slot, shift, _ = seat(self.spec["families"], name, keys)
-        bits = next(f["bits"] for d in self.spec["families"] for f in d["fields"] if f["name"] == name)
-        return self.storage.get(slot, 0) >> shift & (1 << bits) - 1
+        slot, field, _ = seat(self.spec["families"], name, keys)
+        return self.storage.get(slot, 0) >> field["shift"] & (1 << field["bits"]) - 1
