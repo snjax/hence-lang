@@ -1,6 +1,6 @@
 # State of the beta
 
-The [third beta](../BETA.3.md) verifies creation and all 37 methods of the 3pool example over the full EVM timestamp range with the example tokens. The [gas comparison](gas.md#3pool-regression-check) replays the same histories as beta.2, which required a 64-bit clock. The [import results](../BETA.2.md#import-coverage) from beta.2 are specific to the tested compilers and programs.
+The [fourth beta](../BETA.4.md) uses two storage words for the three reserves and three fee balances. It verifies creation and all 37 methods of the 3pool example over the full EVM timestamp range with the example tokens. The [gas comparison](gas.md#3pool-regression-check) replays the same histories as beta.2, which required a 64-bit clock. The [import results](../BETA.2.md#import-coverage) from beta.2 are specific to the tested compilers and programs.
 
 ## Earlier results from beta.1
 

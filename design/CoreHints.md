@@ -175,7 +175,15 @@ For [ThreePool](../examples/core/ThreePool.hence), the invariant
 
 For valid states, `Checked.same` proves that the words determine every selected value. `Checked.outside` separates the new slots from existing cells under the original collision premise. `Checked.store` preserves neighbours on a single field update. For a batch, `changes_once` and `Checked.commit` give one call to `EVM.Storage.State.store` per changed word, including all its updated fields, and zero calls for unchanged words. Unused bits stay zero. The batch models the final storage values. Moving writes across an external call or skipping an EVM instruction still requires the bytecode proof to account for observable effects such as reverts and gas.
 
-The tool produces a placement theorem. The released pool uses three words for these six entries, one per coin. Generating and verifying bytecode with key-dependent widths and proving an upgrade from the old representation remain separate tasks. The production certificate still requires `Package.housed`.
+The planner certifies a proposed layout. The normal compiler independently chooses a layout during [lowering](../backend/core/lanes.py). It considers a family of mutable tables with one enumeration key, two to four keys, different bounds and a strict saving in words. It skips versioned layouts, transient storage and builds with `--apart`. A constant key becomes a field access. Dynamic accesses share internal functions. The proof checks the selection for every valid key and the refusal paths for invalid ABI inputs.
+
+For example, the beta.4 image uses slots 1 and 2. Its first word holds `accrued.@0` below `reserve.@0`. Its second holds `accrued.@1`, `accrued.@2`, `reserve.@1` and `reserve.@2`, in that order from the lowest bit. The hint for the third field of that word is
+
+```json
+{"reserve.@1": {"entry": 1, "field": 1, "shift": 128, "part": "lane", "width": 64}}
+```
+
+[Package.housed](../Hence/Core/Exec/Placed.lean) checks the physical slot, uniqueness, bounds and separation. [Package.laned_same](../Hence/Core/Exec/Housed.lean) reconstructs all legal keys from equal words. [Exec.fills_of](../Hence/Core/Exec/Tactic.lean) compares every slice of a changed word with the logical updates. The verifier uses the original invariant bounds even if the hints propose other widths. Exchanging two valid positions while keeping the bytes fixed fails the method proof. The separate planner certificate cannot replace any of these checks. Moving an existing deployment to this layout still requires a migration proof.
 
 ### Cut points
 

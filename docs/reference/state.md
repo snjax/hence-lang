@@ -264,6 +264,10 @@ A program that reads the storage directly finds the places in `hints.json` of th
 
 A table can occupy a range of consecutive slots. For example, the compiler can store `rate(Coin, Coin)` at `base + 256 * i + j` when both keys use one byte. Reserving a range costs no gas. Only the slots the contract actually touches incur storage costs. The verifier checks the range for every possible key, including keys that never occur in a test.
 
+If an invariant bounds each key separately, the compiler can place several keys in the same word. In [3pool](../../examples/core/ThreePool.hence), the invariant `(reserve[k] + accrued[k]) * unit[k] <= 10^30` allows up to `10^30` raw units for DAI and `10^18` for USDC and USDT. The DAI pair fits in two 128-bit fields. The four remaining balances fit in four 64-bit fields. The compiler chooses these widths without adding a limit to a swap.
+
+In `hints.json`, `reserve.@1` means the reserve for key 1. Lean checks that every key has a place, that the field is wide enough and that no fields overlap. The proof for a write also covers every neighbour. The compiler tries this for a single enumeration with two to four keys on fresh deployments. An existing pool needs a separate [migration proof](upgrades.md) to move its balances.
+
 A pair of addresses is too wide for this scheme. The compiler uses a tagged hash for such tables. A fixed bit separates hashed slots from direct slots. The report states the [collision bound](../trust.md#the-hash-function) for the hashed part.
 
 Meaning: none, this belongs to the bytecode and not to the specification.

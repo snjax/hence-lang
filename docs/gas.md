@@ -4,7 +4,7 @@ One transaction can get cheaper while another gets more expensive. The first tab
 
 ## Verified packages
 
-Beta.3 produces the same measured bytecode as `ccb163137`. The [regression check](#3pool-regression-check) compares the same 3pool workloads across versions.
+Beta.4 uses the per-key layout described in [state](reference/state.md#where-the-values-are-stored). The [regression check](#3pool-regression-check) compares the same 3pool workloads across versions.
 
 <!-- gas-table -->
 
@@ -19,19 +19,19 @@ Beta.3 produces the same measured bytecode as `ccb163137`. The [regression check
 | Uniswap V1 market, 27 calls | 1,620,361 | 1,607,766 | **1,587,382** | 1,606,149 | +32,979 (+2.1 %) |
 | Uniswap V1 factory, deployment | 1,307,396 | – | – | – | – |
 | Uniswap V1 factory, 6 calls | 2,459,836 | – | – | – | – |
-| 3pool, deployment | 2,082,496 | 2,147,655 | **1,501,966** | 1,965,610 | +580,530 (+38.7 %) |
-| 3pool, 30 calls | 1,834,007 | 1,796,778 | **1,759,730** | 1,812,925 | +74,277 (+4.2 %) |
-| 3pool, 39 calls, including refusals | 2,087,558 | 2,061,604 | **2,015,172** | 2,068,962 | +72,386 (+3.6 %) |
-| 3pool, 100 calls, busy | 7,088,486 | 7,094,343 | **6,987,372** | 7,247,956 | +101,114 (+1.4 %) |
+| 3pool, deployment | 2,077,859 | 2,147,655 | **1,501,966** | 1,965,610 | +575,893 (+38.3 %) |
+| 3pool, 30 calls | 1,778,503 | 1,796,778 | **1,759,730** | 1,812,925 | +18,773 (+1.1 %) |
+| 3pool, 39 calls, including refusals | 2,029,077 | 2,061,604 | **2,015,172** | 2,068,962 | +13,905 (+0.7 %) |
+| 3pool, 100 calls, busy | **6,921,116** | 7,094,343 | 6,987,372 | 7,247,956 | −66,256 (−0.9 %) |
 
 | Single calls | Hence is cheaper | Hence costs more | Largest gain | Largest loss |
 | --- | ---: | ---: | ---: | ---: |
 | Uniswap V1 market | 3 of 27 | 24 of 27 | −238 (−0.4 %) in `transfer approved shares` | +3,794 (+5.0 %) in `tokenToExchangeSwapOutput` |
-| 3pool | 8 of 30 | 22 of 30 | −4,814 (−16.9 %) in `revert_transfer_ownership` | +40,746 (+18.3 %) in `first deposit` |
+| 3pool | 15 of 30 | 15 of 30 | −4,782 (−16.8 %) in `revert_transfer_ownership` | +22,213 (+46.8 %) in `commit_transfer_ownership` |
 
 The factory has no reference. Its `createExchange` cost 1,191,158 gas, with the creation of the market. The frame of the factory used 123,982 of it, and its bound is 123,982.
 
-Measured at `ccb163137`. Every package was verified first, and no frame used more gas than its proved bound.
+Measured for beta.4. Every package was verified first, and no frame used more gas than its proved bound.
 
 <!-- /gas-table -->
 
@@ -50,12 +50,13 @@ The intermediate build at `455ec36fe` supplied the initial budgets. That row mea
 | Hence 0.1.0-beta.2 | 2,299,171 | 2,315,957 | 2,614,363 | 8,921,065 |
 | Hence `e2ef91fae` | 2,124,408 | 1,922,701 | 2,185,174 | 7,401,629 |
 | Hence `16d168154` | 2,101,676 | 1,919,405 | 2,181,153 | 7,372,099 |
-| Hence `ccb163137` | 2,082,496 | 1,834,007 | 2,087,558 | 7,088,486 |
+| Hence 0.1.0-beta.3 | 2,082,496 | 1,834,007 | 2,087,558 | 7,088,486 |
+| Hence 0.1.0-beta.4 | 2,077,859 | 1,778,503 | 2,029,077 | 6,921,116 |
 | Solar `gas/10000/tight` | 1,697,372 | 1,759,730 | 2,015,172 | 6,987,372 |
 
-The first two call columns overlap. The nine expected reverts cost 298,406 gas in beta.2 and 253,551 at `ccb163137`. The busy history starts with a fresh pool and includes [90 quotes and trades](../bench/core/pool-busy.json) with amounts in raw coin units. Each row uses one image throughout. Solar's smallest deployment costs 1,501,966 gas with `size/1`. The `tight` variant was added after beta.1.
+The first two call columns overlap. The nine expected reverts cost 298,406 gas in beta.2 and 250,574 in beta.4. The busy history starts with a fresh pool and includes [90 quotes and trades](../bench/core/pool-busy.json) with amounts in raw coin units. Each row uses one image throughout. Solar's smallest deployment costs 1,501,966 gas with `size/1`. The `tight` variant was added after beta.1.
 
-The [optimizer studies](../bench/studies/README.md) measure each change on a small contract and then on the pool. Packing the two ramp times beside parameters they are read with cuts cold reads on the busy history from 517 to 397. A time that exceeds the compact representation uses a separate word. Writing that word can make an individual `ramp_A` more expensive. The study includes measurements at the representation boundary.
+The [optimizer studies](../bench/studies/README.md) measure each change on a small contract and then on the pool. In beta.3, packing the two ramp times beside parameters they are read with cuts cold reads on the busy history from 517 to 397. A time that exceeds the compact representation uses a separate word. Writing that word can make an individual `ramp_A` more expensive. The study includes measurements at the representation boundary.
 
 The boundary matters even when transactions in a benchmark never reach it. The constructor's `killDeadline` can take 257 bits. The compiler keeps both parts. The events in `commit_new_fee` and `commit_transfer_ownership` must encode `now + 3 * day` in a single ABI word. If the sum exceeds `uint256`, the specification requires a revert. The report lists this as `result-width` for both methods.
 
@@ -96,7 +97,7 @@ The following traces compare beta.2 with `ccb163137`. Counts include only instru
 | 3pool, 39 calls | 238 → 156 | 77 → 49 | 11 → 4 | 0 → 0 |
 | 3pool, 100 calls | 1,203 → 639 | 242 → 157 | 4 → 0 | 0 → 0 |
 
-In 3pool an exchange updates both a reserve and the fees accrued in that coin. Both fields fit in one word. The compiler combines their writes when moving the second update preserves what every read sees, including when two keys coincide. In the busy history the cost of reads and writes fell by 1,586,600 gas before refunds. The total saving after refunds was 1,832,579 gas. In the shorter history, `donate_admin_fees` still rewrites two unchanged words and repeated calls to `commit_new_fee` and `commit_transfer_ownership` rewrite one each.
+In the beta.3 image an exchange updates both a reserve and the fees accrued in that coin. Both fields fit in one word. The compiler combines their writes when moving the second update preserves what every read sees, including when two keys coincide. In the busy history the cost of reads and writes fell by 1,586,600 gas before refunds. The total saving after refunds was 1,832,579 gas. In the shorter history, `donate_admin_fees` still rewrites two unchanged words and repeated calls to `commit_new_fee` and `commit_transfer_ownership` rewrite one each.
 
 ## Transfers of zero
 

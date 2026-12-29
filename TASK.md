@@ -4,7 +4,7 @@ Developers specify state, invariants and transitions in a declarative language. 
 
 The [alpha.3 engineering notes](ALPHA.3.md) record the release scope, verification procedure and remaining work. The [proposed beta plan](BETA.md) maps these requirements to milestones and acceptance tests.
 
-Follow the [beta.3 release notes](BETA.3.md) for the compiler changes, verification scope, reproduction commands and verification limits.
+Follow the [beta.4 release notes](BETA.4.md) for the compiler changes, verification scope, reproduction commands and verification limits.
 
 ## Alpha release requirements
 
