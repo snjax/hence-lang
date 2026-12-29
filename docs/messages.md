@@ -4306,6 +4306,9 @@ These messages end the command:
 | `the hints belong to a different …` | Files of two packages are mixed |
 | `hints.json does not describe a package: …` | The file was changed, or another version of Hence wrote it. Build again |
 | `the loop at pc … of … has no annotation` | The same |
+| `field ….… overlaps another field` | Two fields claim the same bits of a storage word. Check their offsets, shifts and widths in the proposed layout |
+| `invalid row dimensions for …` | A rectangular table needs at least two bounded keys. Its stride must equal two raised to the sum of the key widths |
+| `wrong row widths for …` | The widths recorded in the old package disagree with its source. Supply the original source and matching package for the upgrade |
 | `expected one kind of layout entry at …` | Choose one of `scalar`, `direct`, `hashed` and `steps` for this entry in `hints.json` |
 | `expected a list of steps in entry …` | Put the steps in an array, even when there is only one |
 | `expected one operation per step in entry …` | Use one of `map`, `row`, `field`, `list` and `hash` per step |
