@@ -93,8 +93,14 @@ private theorem lies (ok : P.housed = true) (h : P.At asked x φ left) (is : φ.
   obtain ⟨entry,keys,field⟩ := c
   obtain ⟨rfl,rfl⟩ := here
   obtain ⟨u,there,name,suits⟩ := h.keyed s is T _ some_
-  exact ⟨⟨u,there,name,suits.fits fun k m => P.owns_words (P.housed_owns ok mem) valid k (p.part.keys_sub m)⟩,
-    p,mem,keys,rfl,valid,known,rfl⟩
+  refine ⟨⟨u,there,name,suits.fits ?_⟩,p,mem,keys,rfl,valid,known,rfl⟩
+  intro k m
+  have owns := P.housed_owns ok mem
+  rcases p.part.keys_sub m with sub | ⟨w,lane⟩
+  · exact P.owns_words owns valid k sub
+  obtain ⟨_,_,one⟩ := List.any_eq_true.mp owns
+  simp only [lane,Bool.and_eq_true,decide_eq_true_eq] at one
+  exact one.1.2
 
 omit H in
 /-- A slot that is not a cell of the storage, or the cell that it is. -/

@@ -76,7 +76,7 @@ class Worlds:
 
     def compare(self):
         for a in self.specs:
-            got = {(f, k): v for (_, k, f), v in self.pair.world.at(a).storage.items() if v}
+            got = {single.table_key(f, k): v for (_, k, f), v in self.pair.world.at(a).storage.items() if v}
             gone, split, limbs = self.fields[a]
             want = {k: v for k, v in single.stored(self.specs[a], self.ref.at[a].state, split, limbs).items() if k[0] not in gone}
             assert got == want, f"state of {self.specs[a]['name']}: {got}, specification {want}"

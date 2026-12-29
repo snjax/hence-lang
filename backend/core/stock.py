@@ -1550,7 +1550,7 @@ def lower(spec, gone=None, clock=None, slots=False, *, estimates=True):
     program.others = () if slots else tuple(partial(lower, source, gone | {t: sums}, clock, estimates=estimates) for t, *sums in computed.candidates(spec, gone))
     program.clock = clock
     program.assignments = frozenset(s.assignments - {f for f, k in scan(spec["constructor"]["body"]).writes if k != "set"})
-    program.notes, program.tops = s.notes, share.widths(spec, [t["name"] for t in source["tables"] if texts.is_text(t["value"])])
+    program.notes, program.tops = s.notes, share.widths(spec, [t["name"] for t in source["tables"] if texts.is_text(t["value"])], program.coordinates)
     return program, s.notes
 
 

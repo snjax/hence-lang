@@ -40,6 +40,7 @@ class Options:
     byte_price: float = 0       # gas for a byte of code. Without it `runs` sets the price, for each method
     results: int = 2            # words that a repeated piece may hand back, up to 6
     forward: bool = True        # pass a shared storage word across internal calls
+    compact_lanes: bool = False  # share short field access sequences in large programs
     deadlines: bool = True      # pack time fields with a full-width escape
 
     @property
@@ -915,8 +916,15 @@ def composed(program, options, places, library):
 
 def packed(program, options, places, library):
     if options.packing and places is None:
+        from .choose import length, SMALL
         from .share import share
-        program = share(program, options)
+        from .lanes import encode
+        shared = share(program, options)
+        program = encode(shared)
+        # Large selectors repeat masks and read-modify-write sequences. Share
+        # even small blocks, without pricing every instruction as a cold path.
+        if program is not shared and not options.search and length(program) > SMALL:
+            options = replace(options, byte_price=5, results=4, compact_lanes=True)
     if options.identity:
         from .identity import specialize
         specialized = specialize(program)
@@ -942,11 +950,12 @@ def outlined(program, options, places, library):
     if not options.outline:
         return formed(program, options, places, library)
     from .outline import bodies, share
+    price, least = (22, 8) if options.compact_lanes else (options.weight, 20)
     barred, (bare, whole) = set(), reserved(program) if options.failures else (program, lambda other: other)
     while True:
         # A call needs its words in reach of the stack. A routine that has no room for that keeps its statements.
         try:
-            short = whole(share(bare, options.weight, barred, results=options.results, once=options.failures))
+            short = whole(share(bare, price, barred, least=least, results=options.results, once=options.failures))
         except ir.IRError:
             return formed(program, options, places, library)
         try:

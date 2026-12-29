@@ -47,10 +47,8 @@ def Package.longs (P : Package) : Bool :=
     more. -/
 def Package.owns (P : Package) (name : String) (p : Place) : Bool :=
   P.spec.tables.any fun t => t.name == name &&
-    (P.layout.entries[p.entry]?).any (·.takes (t.keys.length + (p.part.extra t.value).length))
-
-/-- No place is for something that the specification does not know. -/
-def Package.tabled (P : Package) : Bool := P.places.all fun (name,p) => P.owns name p
+    (match p.part with | .lane k _ => k < EVM.modulus | _ => true) &&
+    (P.layout.entries[p.entry]?).any (·.takes (if p.part.isLane then 0 else t.keys.length + (p.part.extra t.value).length))
 
 /-- The parts that may hold the values of a type together. A string may also live as Solidity keeps it: up to 31 bytes in
     one slot, a longer one with its length there and its words behind the hash of the slot. -/
@@ -72,10 +70,37 @@ def Package.placed (P : Package) (t : Spec.Table) : Bool :=
 /-- So many bits hold every number below `b`. -/
 def bitsBelow (b : Nat) : Nat := (b-1).log2+1
 
+namespace Storage.Lanes
+
+/-- The ordinary type bounds and the bounds for particular keys implied by the invariants. -/
+def caps (p : Spec) : List Spec.Cap :=
+  (p.tables.filterMap fun t => t.value.bound.map fun b => ⟨t.name,none,b⟩) ++
+  p.invariants.flatMap (·.rule.limits (Spec.Caps.valid p))
+
+theorem caps_true {p : Spec} {s : Spec.State} (valid : Spec.Valid p s) :
+    ∀ c ∈ caps p, c.True s := by
+  intro c hc
+  rcases List.mem_append.mp hc with decl | rule
+  · obtain ⟨t,ht,eq⟩ := List.mem_filterMap.mp decl
+    cases bound : t.value.bound <;> simp [bound] at eq
+    subst c
+    intro ks _
+    simpa [Spec.Ty.has,bound] using valid.1 t ht ks
+  · obtain ⟨i,hi,mem⟩ := List.mem_flatMap.mp rule
+    exact Spec.Rule.limits_true (Spec.Low.valid valid) (valid.2 i hi) c mem
+
+end Storage.Lanes
+
+/-- Each fixed key uses a width justified by the specification, never by the optimizer. -/
+def Package.fitsLane (P : Package) (T : String) (k w : Nat) : Bool :=
+  0 < w && w ≤ 256 && (Storage.Lanes.caps P.spec).any fun c =>
+    c.table == T && c.contains [k] && c.limit ≤ 2^w
+
 /-- How many bits of its word this place takes. The type of a table and the invariants limit its values. A number
 without such a limit needs a word of its own. -/
 def Package.room (P : Package) (T : String) (p : Place) : Nat := match p.part with
   | .compact => 65
+  | .lane k w => if P.fitsLane T k w then w else 256
   | .whole => match P.spec.tables.filter (·.name == T) with
     | [t] => ((t.limit P.spec).map bitsBelow).getD 256
     | _ => 256
@@ -132,6 +157,55 @@ theorem Spec.keyLists_mem {ts : List Spec.Ty} {ks : List Nat} (len : ks.length =
     | cons k ks =>
       simp only [List.zip_cons_cons,List.forall_mem_cons] at small
       exact List.mem_flatMap.mpr ⟨k,List.mem_range.mpr small.1,List.mem_map.mpr ⟨ks,ih (Nat.succ.inj len) small.2,rfl⟩⟩
+
+/-- A lane lives in a fixed word. The width and key must be checked even if it has the word to itself. -/
+def Package.fixedLanes (P : Package) : Bool :=
+  P.places.all fun (T,p) => match p.part with
+    | .lane k w => P.fitsLane T k w && (P.layout.entries[p.entry]?).any fun
+      | .scalar slots => p.field < slots.length
+      | _ => false
+    | _ => true
+
+/-- A sliced table has just one encoding, with no extra or repeated coordinates. Check this
+    also when a table could otherwise be admitted as computed, constant or entirely zero. -/
+def Package.tabled (P : Package) : Bool :=
+  P.fixedLanes && (P.places.all fun (T,p) => match p.part with
+    | .lane k _ =>
+      (P.spec.tables.any fun t => t.name == T && t.value.pieces == [.whole] &&
+        match t.keys with | [.index n] => k < n && n ≤ 64 | _ => false) &&
+      (P.places.all fun (U,q) => T != U || q.part.isLane) &&
+      (P.places.countP fun (U,q) => T == U && match q.part with | .lane i _ => k == i | _ => false) == 1
+    | _ => true) && P.places.all fun (name,p) => P.owns name p
+
+/-- All coordinates are represented, and every neighbour has an independent bound. -/
+def Package.laned (P : Package) (t : Spec.Table) : Bool :=
+  t.value.pieces == [.whole] && match t.keys with
+    | [.index n] => 0 < n && n ≤ 64 && (List.range n).all fun k =>
+        P.places.any fun (T,p) => T == t.name && (match p.part with | .lane i _ => i == k | _ => false) &&
+          (P.among p.entry p.field).all (·.2.part.isLane)
+    | _ => false
+
+theorem Package.lane_cell {P : Package} (fixed : P.fixedLanes = true) {y : String × Place}
+    (m : y ∈ P.places) (lane : y.2.part.isLane = true) :
+    ∀ ks, P.layout.Valid ⟨y.2.entry,ks,y.2.field⟩ ↔ ks = [] := by
+  obtain ⟨T,p⟩ := y
+  have ok := List.all_eq_true.mp fixed (T,p) m
+  dsimp only at lane ok ⊢
+  cases h : p.part <;> rw [h] at lane <;> try contradiction
+  rw [h] at ok
+  obtain ⟨_,cell⟩ := Bool.and_eq_true _ _ |>.mp ok
+  rw [Option.any_eq_true] at cell
+  obtain ⟨e,at_,field⟩ := cell
+  cases e <;> try contradiction
+  intro ks
+  constructor
+  · rintro ⟨e,at',valid⟩
+    dsimp only at at'
+    rw [at_] at at'
+    cases at'
+    exact valid.1
+  · rintro rfl
+    exact ⟨_,at_,rfl,of_decide_eq_true field⟩
 
 /-- The code holds every entry of the table. A table with more keys than there are holes is not looked at. -/
 def Package.oneInCode (P : Package) (t : Spec.Table) : Bool :=
@@ -229,7 +303,7 @@ def Package.housed (P : Package) : Bool :=
   decide (P.places.map fun p => (p.1,p.2.part)).Nodup &&
     (decide (P.places.Pairwise (P.apart · ·)) && P.places.all fun (T,p) => p.shift + P.room T p ≤ 256) &&
     (P.spec.keyed && P.tabled && P.engraved &&
-      P.spec.tables.all fun t => P.placed t || P.graven t || P.computed t || P.capped t)
+      P.spec.tables.all fun t => P.placed t || P.graven t || P.computed t || P.capped t || (P.fixedLanes && P.laned t))
 
 theorem Package.housed_keyed {P : Package} (ok : P.housed = true) : P.spec.keyed = true := by
   simp only [Package.housed,Bool.and_eq_true] at ok
@@ -237,8 +311,8 @@ theorem Package.housed_keyed {P : Package} (ok : P.housed = true) : P.spec.keyed
 
 theorem Package.housed_owns {P : Package} (ok : P.housed = true) {T : String} {p : Place} (here : (T,p) ∈ P.places) :
     P.owns T p = true := by
-  simp only [Package.housed,Bool.and_eq_true] at ok
-  exact List.all_eq_true.mp ok.2.1.1.2 _ here
+  simp only [Package.housed,Package.tabled,Bool.and_eq_true] at ok
+  exact List.all_eq_true.mp ok.2.1.1.2.2 _ here
 
 theorem Package.housed_engraved {P : Package} (ok : P.housed = true) {h : Hole} (here : h ∈ P.holes) :
     P.spec.fixed h.field = true := by

@@ -195,6 +195,7 @@ class Frame:
         self.sender, self.me, self.value, self.static = sender, me, value, static
         self.env = {n: x for (_, n), x in zip(method.words(), args)}
         self.arrays, self.steps, self.iterations = {}, 0, {}
+        self.internal = False
 
     def run(self):
         self.block(self.m.body, self.env, self.arrays)
@@ -218,9 +219,13 @@ class Frame:
 
     def node(self, n, env, arrays):
         w, op = self.w, n.op
-        if op == "yield":
+        # A shared block can take the reply length and a missing word, then
+        # revert on the length. Passing a value through a stack jump does
+        # not inspect it. Check it on use, including external RETURN.
+        if op == "yield" or (op == "return" and self.internal):
             raise Signal(op, [env[a] if isinstance(a, str) else a for a in n.args])
-        a = [self.get(env, x) for x in n.args]
+        a = ([env[x] if isinstance(x, str) else x for x in n.args] if op == "invoke"
+             else [self.get(env, x) for x in n.args])
         if op in ir.PURE:
             return [arithmetic(op, a)]
         if op in ("break", "continue"):
@@ -304,15 +309,22 @@ class Frame:
                         a = s.values
             case "invoke":
                 f = self.p.functions[n.attrs["function"]]
-                inner = Frame(w, self.p, self.m, self.sender, self.me, self.value, self.static, ())
+                inner = Frame(w, self.p, self.m, self.sender, self.me, self.value, self.static, (), self.data)
+                inner.internal = True
                 inner.env = dict(zip(f.params, a))
                 inner.steps = self.steps
                 try:
                     inner.block(f.body, inner.env, {})
+                except Signal as s:
+                    if s.op == "return":
+                        return s.values
+                    raise
                 except Halt as h:
                     if h.ok:
                         return words(h.data)
                     raise
+                finally:
+                    self.steps = inner.steps
             case "call" | "staticcall":
                 if self.static and a[1]:
                     raise Halt(False)

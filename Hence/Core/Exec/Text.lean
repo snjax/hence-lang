@@ -156,7 +156,7 @@ theorem word_lt (i v : Nat) : (Piece.word i).of v < 2^256 := by
 theorem of_zero (p : Piece) : p.of 0 = 0 := by
   have none_ : unpack 0 = [] := by rw [unpack]; rfl
   cases p with
-  | whole | compact | spill | limbLow | limbHigh => rfl
+  | whole | lane _ _ | compact | spill | limbLow | limbHigh => rfl
   | length => change (unpack 0).length = 0; rw [none_]; rfl
   | word i =>
     change read 32 ((unpack 0).drop _) = 0
@@ -168,7 +168,8 @@ theorem of_zero (p : Piece) : p.of 0 = 0 := by
     exact Exec.read_zeros 32 0
   | long => rfl
 
-/-! Every part but the words of a long string has the keys of its table and needs no index. -/
+theorem keys_lane (i w : Nat) (ks : List Nat) : (Piece.lane i w).keys ks = [i] := rfl
+theorem at_lane (i w : Nat) (ks : List Nat) (v : Nat) : (Piece.lane i w).at ks v = v := rfl
 theorem keys_compact (ks : List Nat) : Piece.compact.keys ks = ks := rfl
 theorem keys_spill (ks : List Nat) : Piece.spill.keys ks = ks := rfl
 theorem keys_limbLow (ks : List Nat) : Piece.limbLow.keys ks = ks := rfl
@@ -186,13 +187,13 @@ theorem at_length (ks : List Nat) (v : Nat) : Piece.length.at ks v = Piece.lengt
 theorem at_word (i : Nat) (ks : List Nat) (v : Nat) : (Piece.word i).at ks v = (Piece.word i).of v := rfl
 theorem at_head (ks : List Nat) (v : Nat) : Piece.head.at ks v = Piece.head.of v := rfl
 
-/-- The keys of the table are keys of the cell. -/
-theorem keys_sub (p : Piece) {ks : List Nat} {k : Nat} (m : k ∈ p.keys ks) : k ∈ ks := by
+/-- A key is either inherited from the cell or fixed by a lane. -/
+theorem keys_sub (p : Piece) {ks : List Nat} {k : Nat} (m : k ∈ p.keys ks) :
+    k ∈ ks ∨ ∃ w, p = .lane k w := by
   cases p with
-  | long => exact List.dropLast_subset _ m
-  | _ => exact m
-
-theorem keys_nil (p : Piece) : p.keys [] = [] := by cases p <;> rfl
+  | long => exact .inl (List.dropLast_subset _ m)
+  | lane i w => exact .inr ⟨w, by rw [List.mem_singleton.mp (show k ∈ [i] from m)]⟩
+  | _ => exact .inl m
 
 theorem at_zero (p : Piece) (ks : List Nat) : p.at ks 0 = 0 := by
   cases p with
@@ -200,7 +201,7 @@ theorem at_zero (p : Piece) (ks : List Nat) : p.at ks 0 = 0 := by
     have none_ : unpack 0 = [] := by rw [unpack]; rfl
     change (if (unpack 0).length < 32 then 0 else _) = 0
     rw [none_,if_pos (by decide)]
-  | compact | spill | limbLow | limbHigh => rfl
+  | lane _ _ | compact | spill | limbLow | limbHigh => rfl
   | whole => exact of_zero .whole
   | length => exact of_zero .length
   | word i => exact of_zero (.word i)
@@ -373,7 +374,7 @@ theorem word_textAt (args : Bytes) (o i : Nat) : (Piece.word i).of (textAt args 
 /-- The bytes of a known string, as its length and its words. -/
 theorem spelled (p : Piece) {n v : Nat} (bs : List Nat)
     (ok : (bs.all (· < 256) && pack bs == n && (match p with
-      | .whole => n | .length => bs.length | .word i => read 32 ((bs.map UInt8.ofNat).drop (32*i))
+      | .whole | .lane .. => n | .length => bs.length | .word i => read 32 ((bs.map UInt8.ofNat).drop (32*i))
       | .head => if bs.length < 32 then read 32 (bs.map UInt8.ofNat) + 2*bs.length else 2*bs.length + 1
       | .compact | .spill | .limbLow | .limbHigh => p.of n
       | .long => 0) == v) = true) :
@@ -381,7 +382,7 @@ theorem spelled (p : Piece) {n v : Nat} (bs : List Nat)
   simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true,decide_eq_true_eq] at ok
   obtain ⟨⟨small,rfl⟩,rfl⟩ := ok
   cases p with
-  | whole | compact | spill | limbLow | limbHigh => rfl
+  | whole | lane _ _ | compact | spill | limbLow | limbHigh => rfl
   | length => change (unpack _).length = _; rw [unpack_pack bs small,List.length_map]
   | word i => change read 32 ((unpack _).drop _) = _; rw [unpack_pack bs small]
   | head =>

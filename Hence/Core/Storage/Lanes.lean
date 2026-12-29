@@ -3,7 +3,7 @@ import Hence.Core.Theory.Group
 
 /-! Bit fields chosen independently for each key of a small table. The search has no
     authority. `Lanes.check` tests a proposal against the actual specification and
-    the existing physical layout. This module does not change Package.housed. -/
+    the existing physical layout. The executable checker shares the bounds with Package.room. -/
 namespace Hence.Core.Storage
 
 /-- A single logical coordinate occupies the bits [shift, shift + width) of slot. -/
@@ -65,23 +65,6 @@ def key (x : Lane) := (x.table,x.keys)
 end Lane
 
 namespace Lanes
-
-/-- The ordinary type bounds and the bounds for particular keys implied by the invariants. -/
-def caps (p : Spec) : List Spec.Cap :=
-  (p.tables.filterMap fun t => t.value.bound.map fun b => ⟨t.name,none,b⟩) ++
-  p.invariants.flatMap (·.rule.limits (Spec.Caps.valid p))
-
-theorem caps_true {p : Spec} {s : Spec.State} (valid : Spec.Valid p s) :
-    ∀ c ∈ caps p, c.True s := by
-  intro c hc
-  rcases List.mem_append.mp hc with decl | rule
-  · obtain ⟨t,ht,eq⟩ := List.mem_filterMap.mp decl
-    cases bound : t.value.bound <;> simp [bound] at eq
-    subst c
-    intro ks _
-    simpa [Spec.Ty.has,bound] using valid.1 t ht ks
-  · obtain ⟨i,hi,mem⟩ := List.mem_flatMap.mp rule
-    exact Spec.Rule.limits_true (Spec.Low.valid valid) (valid.2 i hi) c mem
 
 def applies (x : Lane) (c : Spec.Cap) := c.table == x.table && c.contains x.keys
 

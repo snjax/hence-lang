@@ -630,6 +630,8 @@ def place(name, p, places):
         name, part = table, ", part := .length" if last == "length" else f", part := .word {number(int(last))}"
     if p.get("part") in ("compact", "spill", "limbLow", "limbHigh"):
         name, part = table, ", part := ." + p["part"]
+    if p.get("part") == "lane":
+        name, part = table, f", part := .lane {number(int(last.removeprefix('@')))} {number(p['width'])}"
     if p.get("part") == "head":
         part = ", part := .head"
     if p.get("part") == "long":

@@ -40,7 +40,7 @@ def placed (P Q : Package) (carry : List (String × String)) (single free : List
       | (t,h) :: more =>
         if free.contains t then
           e.isScalar && more.isEmpty && h == ⟨k,i,.whole,0⟩ && P.places.lookup t == some h
-        else ((t,h) :: more).all (fun x => !free.contains x.1 && (!single.contains x.1 || e.isScalar)) &&
+        else ((t,h) :: more).all (fun x => !free.contains x.1 && (!single.contains x.1 || (e.isScalar && x.2.part.keys [] == []))) &&
         match carry.lookup t with
         | none => false
         | some t' => match Q.places.find? (fun q => q.1 = t' ∧ q.2.part = h.part) with
@@ -136,7 +136,9 @@ theorem placed_cell (ok : placed P Q carry single free = true) {c : Cell} (vc : 
     refine words_same words fun y my y' look => ?_
     have := List.all_eq_true.mp shape y my
     simp only [Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',Bool.eq_false_iff,ne_eq,List.contains_iff_mem] at this
-    exact same y.1 y' _ this.1 look fun m => by rw [(alone (this.2.resolve_left fun no => no m)).1]; cases y.2.part <;> rfl
+    exact same y.1 y' _ this.1 look fun m => by
+      have single := this.2.resolve_left fun no => no m
+      rw [(alone single.1).1]; exact eq_of_beq single.2
   · refine ⟨e',he',?_⟩
     dsimp only
     cases e <;> cases e' <;> simp only [sameCells,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Bool.false_eq_true] at cells

@@ -396,12 +396,22 @@ def pieces(places):
     return split, limbs
 
 
+def table_key(field, keys):
+    """Reassemble the original table index of a fixed slice for differential tests."""
+    table, marker, index = field.rpartition(".@")
+    if marker:
+        assert not keys
+        return table, (int(index),)
+    return field, keys
+
+
 def field_plan(spec, out):
     """Identify computed values and check that each compact value has both pieces."""
     split, limbs = pieces(out.hints["places"])
     there = {f.name for p in out.places.values() for f in p.fields} | {field for _, _, (_, field, _) in out.holes}
     assert {k+suffix for k in split for suffix in (".low", ".spill")} <= there
     assert {k+suffix for k in limbs for suffix in (".lo", ".hi")} <= there
+    there |= {table_key(f, ())[0] for f in there if ".@" in f}
     gone = {t["name"] for t in spec["tables"] if t["value"][0] != "text"}-there-split-limbs
     assert gone <= {t for t, *_ in computed.candidates(spec, {})}, f"no slot for {gone}"
     return gone, split, limbs
@@ -419,7 +429,7 @@ def check(node, name, spec, out, calls, seed, plan=None, pair=chain.Pair):
     stats = {"ok": 0, "reverted": 0, "stuck": 0, "large": 0, "unjudged": 0, "gas": 0}
 
     def same_state(a, b):
-        got = {(f, k): v for (_, k, f), v in pair.world.at(a).storage.items() if v}
+        got = {table_key(f, k): v for (_, k, f), v in pair.world.at(a).storage.items() if v}
         want = {k: v for k, v in stored(spec, ref.at[b].state, split, limbs).items() if k[0] not in gone}
         assert got == want, f"state {got}, specification {want}"
     for _ in range(60):
@@ -509,6 +519,24 @@ def shared_words(node):
                     plan = [x for m in rows[i:i+9] for x in (*((names["put"], [k, *full]) for k in range(3)), (names[name], [*m]))]
                     s = check(node, stem, spec, out, 0, 1, lambda now: ([], plan))
                     assert s and s["ok"] == len(plan), f"{stem}: {s}, but every planned call has to be judged"
+
+
+def short_reply():
+    """Forwarding a missing word through a shared block is safe until a consumer inspects it."""
+    body = [ir.Node("return", args=("x",))]
+    forward = ir.Function("forward", ("x",), 1, body, shared=True)
+    program = ir.Program("Short", functions={"forward": forward})
+    frame = interp.Frame(interp.World(), program, ir.Method("read"), 1, 2, 0, False, ())
+    env = {"missing": interp.Poison}
+    frame.block([ir.Node("invoke", ("v",), ("missing",), {"function": "forward"})], env, {})
+    assert env["v"] is interp.Poison
+    for node in (ir.Node("return", args=("v",)), ir.Node("iszero", ("flag",), ("v",))):
+        try:
+            frame.node(node, env, {})
+        except interp.Broken as exc:
+            assert "was not returned" in str(exc)
+        else:
+            raise AssertionError("used a missing reply word")
 
 
 def same_before(options):
@@ -715,6 +743,7 @@ if __name__ == "__main__":
         specs = list(pool.map(export, files))
     done = shared = 0
     if not a.files:
+        short_reply()
         same_before(options)
         one_formula(options)
         one_return(options)

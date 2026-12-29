@@ -42,7 +42,7 @@ def steady : List (Nat × Nat) :=
   P.layout.entries.zipIdx.flatMap fun (e,i) => match e with
     | .scalar slots => slots.zipIdx.filterMap fun (slot,f) =>
       let here := P.among i f
-      if slot < modulus && !here.isEmpty && here.all fun x => (P.spec.pinned x.1).isSome then some (slot,P.cells P.still ⟨i,[],f⟩) else none
+      if slot < modulus && !here.isEmpty && here.all fun x => x.2.part.keys [] == [] && (P.spec.pinned x.1).isSome then some (slot,P.cells P.still ⟨i,[],f⟩) else none
     | _ => []
 
 theorem steady_is [H : Hash] {asked : List EVM.Bytes} {store : Nat → Nat} {s : Spec.State} {left : Nat → Nat}
@@ -75,16 +75,16 @@ theorem steady_is [H : Hash] {asked : List EVM.Bytes} {store : Nat → Nat} {s :
         unfold Storage.Layout.Asked Storage.Layout.preimages
         rw [entry]; exact nofun)]
       unfold cells
-      have same : ∀ xs : List (String × Place), (∀ x ∈ xs, (P.spec.pinned x.1).isSome = true) →
+      have same : ∀ xs : List (String × Place), (∀ x ∈ xs, (x.2.part.keys [] == []) = true ∧ (P.spec.pinned x.1).isSome = true) →
           xs.foldr (fun (t,p) w => p.part.at [] (s t (p.part.keys [])) <<< p.shift ||| w) 0 =
             xs.foldr (fun (t,p) w => p.part.at [] (P.still t (p.part.keys [])) <<< p.shift ||| w) 0 := by
         intro xs each
         induction xs with
         | nil => rw [List.foldr_nil,List.foldr_nil]
         | cons x xs ih =>
-          obtain ⟨n,known⟩ := Option.isSome_iff_exists.mp (each x List.mem_cons_self)
+          obtain ⟨n,known⟩ := Option.isSome_iff_exists.mp (each x List.mem_cons_self).2
           rw [List.foldr_cons,List.foldr_cons,ih fun y m => each y (List.mem_cons_of_mem _ m)]
-          have none_ : x.2.part.keys [] = [] := by cases x.2.part <;> rfl
+          have none_ : x.2.part.keys [] = [] := eq_of_beq (each x List.mem_cons_self).1
           have here : s x.1 [] = P.still x.1 [] := by
             rw [Spec.pinned_is known valid]
             unfold still

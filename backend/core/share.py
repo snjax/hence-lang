@@ -75,7 +75,7 @@ def most(e, tops):
     return {"add": a+b, "mul": a*b, "ite": max(a, b), "div": a, "mod": max(a, b)}.get(e[0])
 
 
-def widths(spec, strings=()):
+def widths(spec, strings=(), coordinates=None):
     """The largest value of every table that types and invariants limit below a word. The length of a string has a word of its
     own, since Lean knows no other place for it."""
     from .stock import Stock, bound_of
@@ -100,7 +100,10 @@ def widths(spec, strings=()):
         # Rules can speak about each member of an enumeration in turn.
         ends = [bound_of(k) for k in t["keys"]]
         if len(ends) == 1 and ends[0] is not None and ends[0] < 64:
-            free = min(free, max(tops.get((n, (k,)), MAX) for k in range(ends[0]+1)))
+            limits = tuple(min(free, tops.get((n, (k,)), MAX)) for k in range(ends[0]+1))
+            if coordinates is not None and isinstance(t["keys"][0], list) and t["keys"][0][0] == "index" and "." not in n:
+                coordinates[n] = limits
+            free = max(limits)
         if free < MAX >> 1 and n.rpartition(".")[0] not in strings:
             out[n] = free
     return out

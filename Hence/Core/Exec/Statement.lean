@@ -11,6 +11,8 @@ open EVM World World.Execution
 word for its length in bytes and one for every 32 bytes, with zeros behind its end. -/
 inductive Piece where
   | whole
+  /-- A single coordinate of a finite table, in a fixed word. Width is a proposal checked against the specification. -/
+  | lane (key width : Nat)
   | limbLow
   | limbHigh
   /-- A shared field holds the value or an escape code. The second word is zero
@@ -31,7 +33,7 @@ inductive Piece where
 def Piece.escape : Nat := 2^65 - 1
 
 def Piece.of : Piece → Nat → Nat
-  | .whole, v => v
+  | .whole, v | .lane _ _, v => v
   | .limbLow, v => v % modulus
   | .limbHigh, v => v / modulus
   | .compact, v => if v < Piece.escape then v else Piece.escape
@@ -45,7 +47,15 @@ def Piece.of : Piece → Nat → Nat
 /-- The keys of the table at a cell with these keys. -/
 def Piece.keys : Piece → List Nat → List Nat
   | .long, ks => ks.dropLast
+  | .lane k _, _ => [k]
   | _, ks => ks
+
+def Piece.isLane : Piece → Bool
+  | .lane .. => true
+  | _ => false
+
+/-- Code holes and ordinary table entries have identical physical and logical keys. -/
+def Piece.plain (p : Piece) := p != .long && !p.isLane
 
 /-- What this part holds in a cell with keys `ks` for the value `v`. -/
 def Piece.at (p : Piece) (ks : List Nat) (v : Nat) : Nat := match p with
@@ -195,18 +205,18 @@ bits are zero. -/
 def cells (s : Spec.State) (c : Storage.Cell) : Nat :=
   (P.among c.entry c.field).foldr (fun (t,p) w => p.part.at c.keys (s t (p.part.keys c.keys)) <<< p.shift ||| w) 0
 
-/-- Every part but the words of a long string has the keys of its cell and its value as `Piece.of` gives it. -/
-theorem _root_.Hence.Core.Piece.at_plain {p : Piece} (h : p ≠ .long) (ks : List Nat) (v : Nat) :
+/-- An ordinary part has the keys of its cell and its value as `Piece.of` gives it. -/
+theorem _root_.Hence.Core.Piece.at_plain {p : Piece} (h : p.plain = true) (ks : List Nat) (v : Nat) :
     p.keys ks = ks ∧ p.at ks v = p.of v := by
   cases p with
-  | long => exact absurd rfl h
+  | long | lane _ _ => contradiction
   | whole | compact | spill | limbLow | limbHigh => exact ⟨rfl,rfl⟩
   | length => exact ⟨rfl,rfl⟩
   | word i => exact ⟨rfl,rfl⟩
   | head => exact ⟨rfl,rfl⟩
 
-/-- So without long strings a cell holds what `Piece.of` gives for the values that live there. -/
-theorem cells_plain (h : ∀ x ∈ P.places, x.2.part ≠ .long) (s : Spec.State) (c : Storage.Cell) :
+/-- So with only ordinary parts a cell holds what `Piece.of` gives for the values that live there. -/
+theorem cells_plain (h : ∀ x ∈ P.places, x.2.part.plain = true) (s : Spec.State) (c : Storage.Cell) :
     P.cells s c = (P.among c.entry c.field).foldr (fun (t,p) w => p.part.of (s t c.keys) <<< p.shift ||| w) 0 := by
   unfold cells
   have sub : ∀ x ∈ P.among c.entry c.field, x ∈ P.places := fun x m => (List.mem_filter.mp m).1

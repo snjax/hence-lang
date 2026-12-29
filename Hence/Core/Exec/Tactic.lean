@@ -395,37 +395,42 @@ each word that its place has room for. No field of the code is a long string. -/
 theorem fills_of {u : State} {ps : List ((String × Piece) × List Nat × Nat)} (qs : List (String × List Nat × Nat))
     (xs ls : List (String × List Nat)) (ys : List (String × Piece)) (parts : P.parts = ys)
     (zs : List (String × Place)) (places : P.places = zs)
-    (cover : (∀ q ∈ qs, (q.1,q.2.1) ∈ xs) ∧ (∀ p ∈ ps, p.1.2 ≠ .long → (p.1.1,p.2.1) ∈ xs) ∧
+    (cover : (∀ q ∈ qs, (q.1,q.2.1) ∈ xs) ∧ (∀ p ∈ ps, p.1.2.plain = true → (p.1.1,p.2.1) ∈ xs) ∧
       ∀ p ∈ ps, p.1.2 = .long → (p.1.1,p.2.1) ∈ ls)
-    (longs : P.longs = true) (short : (P.holes.all fun h => h.part != .long) = true)
+    (longs : P.longs = true) (short : (P.holes.all fun h => h.part.plain) = true) (fixed : P.fixedLanes = true)
     (words : ∀ z ∈ zs, z.2.part = .long → ∀ q ∈ qs, q.1 = z.1 → ∀ j, j < P.behind z.2 → (z.1,q.2.1 ++ [j]) ∈ ls)
-    (each : ∀ x ∈ xs, ∀ y ∈ ys, y.1 = x.1 → y.2 ≠ .long →
+    (each : ∀ x ∈ xs, ∀ y ∈ ys, y.1 = x.1 → y.2.plain = true →
       y.2.of (u.puts qs x.1 x.2) = putWords (spread u) ps x.1 y.2 x.2)
+    (lanes : ∀ y ∈ ys, y.2.isLane = true →
+      spread (u.puts qs) y.1 y.2 [] = putWords (spread u) ps y.1 y.2 [])
     (each_long : ∀ x ∈ ls, ∀ y ∈ ys, y.1 = x.1 → y.2 = .long →
       Piece.long.at x.2 (u.puts qs x.1 x.2.dropLast) = putWords (spread u) ps x.1 .long x.2) :
     Fills P u ps (u.puts qs) := by
-  have plain : ∀ y ∈ ys, y.2 ≠ .long → ∀ ks, spread (u.puts qs) y.1 y.2 ks = putWords (spread u) ps y.1 y.2 ks := by
+  have plain : ∀ y ∈ ys, y.2.plain = true → ∀ ks, spread (u.puts qs) y.1 y.2 ks = putWords (spread u) ps y.1 y.2 ks := by
     intro y m long ks
     by_cases mem : (y.1,ks) ∈ xs
     · rw [spread_of _ _ long]; exact each _ mem y m rfl long
-    · have same : y.2.keys ks = ks := by cases h : y.2 <;> first | rfl | exact absurd h long
+    · have same := (Piece.at_plain long ks 0).1
       unfold spread
-      rw [putWords_part fun p mp e => mem (by rw [e.1.1,e.2]; exact cover.2.1 p mp (fun l => long (e.1.2.trans l)))]
+      rw [putWords_part fun p mp e => mem (by rw [e.1.1,e.2]; exact cover.2.1 p mp (e.1.2 ▸ long))]
       rw [same,State.puts_outside cover.1 _ _ mem]
   intro x m ks shows
   rw [parts] at m
   rcases shows with ⟨y,my,e1,e2,valid⟩ | ⟨h,mh,e1,e2⟩
   rotate_left
-  · have long : x.2 ≠ .long := by
+  · have long : x.2.plain = true := by
       have := List.all_eq_true.mp short h mh
       rw [← e2]; simpa using this
     exact plain x m long ks
   obtain ⟨t,p⟩ := x
   dsimp only at e1 e2 m ⊢
   subst e1 e2
+  by_cases lane : y.2.part.isLane = true
+  · rw [(P.lane_cell fixed my lane ks).mp valid]
+    exact lanes _ m lane
   by_cases long : y.2.part = .long
   rotate_left
-  · exact plain _ m long ks
+  · exact plain _ m (by simp [Piece.plain,lane,long]) ks
   have mz : y ∈ zs := places ▸ my
   by_cases mem : (y.1,ks) ∈ ls
   · unfold spread; rw [long]; exact each_long _ mem _ m rfl long
@@ -640,7 +645,7 @@ def facts_ : List Name := [``List.forall_mem_cons,``List.not_mem_nil,``false_imp
   ``Spec.num_both_not,``Spec.num_both_yes,``Spec.num_either_yes,``Spec.num_either_not,``ne_eq,
   ``Classical.not_not,``Nat.or_eq_zero_iff,``Exec.shr_zero,``Nat.not_lt,``Nat.not_le,
   ``List.drop_zero,``Piece.keys_compact,``Piece.keys_limbLow,``Piece.keys_limbHigh,``Piece.keys_spill,``Piece.at_compact,``Piece.at_limbLow,``Piece.at_limbHigh,``Piece.at_spill,
-  ``Piece.keys_whole,``Piece.keys_length,``Piece.keys_word,``Piece.keys_head,``Piece.at_whole,
+  ``Piece.keys_lane,``Piece.at_lane,``Piece.keys_whole,``Piece.keys_length,``Piece.keys_word,``Piece.keys_head,``Piece.at_whole,
   ``Piece.at_length,``Piece.at_word,``Piece.at_head,``Piece.at_long,``Piece.keys_long,``List.getLast?_singleton,
   ``List.getLast?_cons_cons,``List.dropLast_singleton,``List.dropLast_cons_cons,``Option.getD_some]
 
@@ -3566,7 +3571,13 @@ private partial def tablesOf_ (k : Known) (claim : Expr) : MetaM Expr := do
     return body.appArg!.appArg!
   unless claim.isAppOfArity ``Exec.Fills 3 do throwError "a claim about the final tables{indentExpr claim}"
   let some ps ← listLit? claim.appArg! | throwError "the writes are not a finite list{indentExpr claim}"
-  let ps ← ps.mapM fun p => mkAppM ``Prod.mk #[(p.getArg! 2).getArg! 2,p.getArg! 3]
+  let ps ← ps.mapM fun p => do
+    let part := (p.getArg! 2).getArg! 3
+    let write := p.getArg! 3
+    let entry ← if part.isAppOfArity ``Piece.lane 2 then
+        mkAppM ``Prod.mk #[← natList [part.getArg! 0],write.getArg! 3]
+      else pure write
+    mkAppM ``Prod.mk #[(p.getArg! 2).getArg! 2,entry]
   mkListLit (← entry_) ((← besides k (claim.getArg! 1) ps) ++ ps)
 
 /-- The final tables are those that the code wrote. A string is one value of the specification and several
@@ -3576,7 +3587,7 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
   let some usl ← listLit? us | throwError "the updates are not a finite list"
   let some psl ← listLit? ps | throwError "the writes are not a finite list"
   let text := fun (t : Expr) => match t with
-    | .lit (.strVal t) => k.parts.any fun (u,p) => u == t && p != .whole
+    | .lit (.strVal t) => k.parts.any fun (u,p) => u == t && p != .whole && !p.isLane
     | _ => false
   let ty ← mkAppM ``Prod #[.const ``String [],← mkAppM ``Prod #[← mkAppM ``List #[.const ``Nat []],.const ``Nat []]]
   let strings ← (usl.filter fun u => text (u.getArg! 0)).mapM fun u => do
@@ -3610,14 +3621,15 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
         if n > 1024 then throwError "the long string {t} has room for {n} words behind the hash; its place needs a size"
         let some keys ← listLit? (u.getArg! 1) | throwError "the keys of a string are not a finite list"
         for j in [0:n] do ls := ls.push (u.getArg! 0,keys ++ [mkNatLit j])
-  let [home,homes,cover,longs,short,words,each,each_long] ← applyWith g ``Exec.fills_of
+  let [home,homes,cover,longs,short,fixed,words,each,lanes,each_long] ← applyWith g ``Exec.fills_of
       [(`qs,qs),(`xs,← placeList xs),(`ls,← placeList ls),(`ys,toExpr k.parts),(`zs,toExpr places)]
     | throwError "the final tables"
   home.refl
   homes.refl
-  for g in ← compute cover do discharge g
+  for g in ← compute cover [``Piece.plain,``Piece.isLane] do discharge g
   longs.refl
   short.refl
+  fixed.refl
   let counted ← k.behind.mapM fun (_,p,n) => g.withContext do
     mkExpectedTypeHint (← mkEqRefl (mkNatLit n)) (← mkEq (← mkAppM ``Package.behind #[k.package,toExpr p]) (mkNatLit n))
   for g in ← compute words [``Nat.forall_lt_succ_right,``Nat.not_lt_zero] counted.toArray do discharge g
@@ -3628,8 +3640,10 @@ private def reached (k : Known) (g : MVarId) (us ps : Expr) (xs : Array (Expr ×
       rules := rules.push (t.getArg! 1,t.getArg! 2)
       known := known.push (.fvar h)
   -- A no-op path can leave a whole cell or the secondary word of a compact field untouched.
-  for g in ← compute each [``Exec.putWords,``Exec.spread,``Piece.at_whole,``Piece.keys_whole,
+  for g in ← compute each [``Piece.plain,``Piece.isLane,``Exec.putWords,``Exec.spread,``Piece.at_whole,``Piece.keys_whole,
       ``Piece.at_compact,``Piece.keys_compact,``Piece.at_limbLow,``Piece.at_limbHigh,``Piece.at_spill,``Piece.keys_limbLow,``Piece.keys_limbHigh,``Piece.keys_spill] known do
+    for g in ← pieces g do same g
+  for g in ← compute lanes [``Piece.isLane,``Exec.putWords,``Exec.spread,``Piece.at_lane,``Piece.keys_lane] known do
     for g in ← pieces g do same g
   for g in ← compute each_long [``Exec.putWords,``Exec.spread,``Piece.at_long,``Piece.keys_long,``List.dropLast_singleton,
       ``List.dropLast_cons_cons,``List.getLast?_singleton,``List.getLast?_cons_cons,``Option.getD_some] known do
@@ -3686,7 +3700,7 @@ private def compared (k : Known) (g : MVarId) (f : Expr) : TacticM (Option (Opti
   let facts ← factsOf
   let known := fun (e : Expr) => facts.any fun (_,t) => (t.find? fun x => x.isAppOfArity ``Piece.of 2 && x.appArg! == e).isSome
   let stored := fun (e : Expr) => e.getAppNumArgs == 2 && e.getAppFn.isFVar && match e.getArg! 0 with
-    | .lit (.strVal t) => k.parts.any fun (u,p) => u == t && p != .whole
+    | .lit (.strVal t) => k.parts.any fun (u,p) => u == t && p != .whole && !p.isLane
     | _ => false
   let hits ← IO.mkRef (#[] : Array (Expr × Expr))
   f.forEach fun e => do

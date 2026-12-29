@@ -741,6 +741,9 @@ def lower(nodes, places, names, shared=False):
             for w in n.attrs["loads"]:
                 p = places[w["family"]]
                 keys = w["keys"]
+                if "lanes" in w:
+                    slots.append(("lanes", keys[0], tuple((p.slot([], f), p.field(f).shift, p.field(f).bits) for f in w["lanes"])))
+                    continue
                 if graven := p.hole(w["field"]):
                     at, sizes, width, _ = graven
                     index = 0

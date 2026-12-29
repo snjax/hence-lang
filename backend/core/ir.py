@@ -156,6 +156,7 @@ class Program:
     clock: int | None = field(default=None, compare=False)  # explicit block-time width, never a bound on calldata
     limbs: frozenset = field(default_factory=frozenset, compare=False)  # immutable scalars in two words
     assignments: frozenset = field(default_factory=frozenset, compare=False)  # only direct sets, never deltas
+    coordinates: dict = field(default_factory=dict, compare=False)  # per-key ceilings from invariants
     notes: list = field(default_factory=list)       # what the certificate still has to prove, for the reader of a failure
 
 
@@ -749,6 +750,11 @@ def from_json(d):
         return int(a, 16) if isinstance(a, str) and a.startswith("0x") else a
 
     def node(x):
+        if x["op"] == "note" and "loads" in x:
+            # The optimizer uses symbolic keys as dictionary keys after a
+            # round trip through ir.json. JSON turns ("word", name) into a list.
+            x = x | {"loads": [w | {"keys": [tuple(k) if isinstance(k, list) else k for k in w["keys"]]}
+                               for w in x["loads"]]}
         return Node(x["op"], tuple(x.get("out", ())), tuple(word(a) for a in x.get("args", ())),
                     {k: tuple(v) if isinstance(v, list) else v for k, v in x.items() if k not in known},
                     tuple([node(y) for y in b] for b in x.get("blocks", ())), x.get("line", 0))

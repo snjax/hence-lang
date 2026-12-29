@@ -112,15 +112,15 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     (vs : Spec.Valid P.spec s) (vu : Spec.Valid P.spec u) (mem : t ∈ P.spec.tables) : s t.name ks = u t.name ks := by
   have hs := vs.1 t mem ks
   have hu := vu.1 t mem ks
-  have part : ∀ part, part ≠ .long → P.hosts t part = true → part.of (s t.name ks) = part.of (u t.name ks) :=
+  have part : ∀ part, part.plain = true → P.hosts t part = true → part.of (s t.name ks) = part.of (u t.name ks) :=
     fun part plain one => by
       obtain ⟨p,there,rfl,cell⟩ := P.housed_cell one
-      have none_ : p.part.extra t.value = [] := by cases h : p.part <;> first | rfl | exact absurd h plain
+      have none_ : p.part.extra t.value = [] := by cases h : p.part <;> first | rfl | (rw [h] at plain; contradiction)
       rw [none_,List.append_nil] at cell
       have := (P.housed_parted ok).same vs vu there mem rfl (bounded_words len small) (same _ (cell ks len small))
       rwa [spread_of _ _ plain,spread_of _ _ plain] at this
   obtain ⟨parts,form,all⟩ := List.any_eq_true.mp placed
-  have each : ∀ x ∈ parts, x ≠ .long → x.of (s t.name ks) = x.of (u t.name ks) :=
+  have each : ∀ x ∈ parts, x.plain = true → x.of (s t.name ks) = x.of (u t.name ks) :=
     fun x m plain => part x plain (List.all_eq_true.mp all x m)
   unfold Spec.Ty.forms at form
   rcases List.mem_cons.mp form with rfl | form
@@ -129,9 +129,9 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     | text most =>
       rw [Piece.has_text,decide_eq_true_eq] at hs hu
       have wide : most ≤ 32*((most+31)/32) := by omega
-      refine (Piece.text_eq (Nat.le_trans hs wide) (Nat.le_trans hu wide)).mpr ⟨each .length List.mem_cons_self nofun,fun i lt => ?_⟩
-      exact each (.word i) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i,List.mem_range.mpr lt,rfl⟩)) nofun
-    | _ => exact each .whole List.mem_cons_self nofun
+      refine (Piece.text_eq (Nat.le_trans hs wide) (Nat.le_trans hu wide)).mpr ⟨each .length List.mem_cons_self rfl,fun i lt => ?_⟩
+      exact each (.word i) (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i,List.mem_range.mpr lt,rfl⟩)) rfl
+    | _ => exact each .whole List.mem_cons_self rfl
   -- a string as Solidity keeps it
   split at form
   · next most is =>
@@ -140,9 +140,9 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     rw [is,Piece.has_text,decide_eq_true_eq] at hs hu
     by_cases short : most < 32
     · rw [if_pos short] at each
-      exact Piece.head_inj (by omega) (by omega) (each .head List.mem_cons_self nofun)
+      exact Piece.head_inj (by omega) (by omega) (each .head List.mem_cons_self rfl)
     · rw [if_neg short] at each all
-      have head := each .head List.mem_cons_self nofun
+      have head := each .head List.mem_cons_self rfl
       have wide : most ≤ 32*((most+31)/32) := by omega
       refine Piece.head_long_inj (Nat.le_trans hs wide) (Nat.le_trans hu wide) head fun j lt => ?_
       obtain ⟨p,there,is_long,cell⟩ := P.housed_cell (List.all_eq_true.mp all .long (by simp))
@@ -156,15 +156,15 @@ theorem Package.placed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
       rw [← List.nil_append [j],Piece.long_at,Piece.long_at]
       exact this
   · rcases List.mem_cons.mp form with rfl | form
-    · have lo := each .compact List.mem_cons_self nofun
-      have hi := each .spill (by simp) nofun
+    · have lo := each .compact List.mem_cons_self rfl
+      have hi := each .spill (by simp) rfl
       simp only [Piece.of] at lo hi
       by_cases a : s t.name ks < Piece.escape <;> by_cases b : u t.name ks < Piece.escape <;>
         simp [a,b] at lo hi <;> omega
     · rw [List.mem_singleton] at form
       subst form
-      have lo := each .limbLow List.mem_cons_self nofun
-      have hi := each .limbHigh (by simp) nofun
+      have lo := each .limbLow List.mem_cons_self rfl
+      have hi := each .limbHigh (by simp) rfl
       simp only [Piece.of] at lo hi
       exact (Nat.mod_add_div _ _).symm.trans (by rw [lo,hi,Nat.mod_add_div])
 
@@ -259,6 +259,45 @@ theorem Package.graven_same {P : Package} {t : Spec.Table} (graven : P.graven t 
     simp only [Piece.of] at lo hi
     exact (Nat.mod_add_div _ _).symm.trans (by rw [lo,hi,Nat.mod_add_div])
 
+/-- Each key has a scalar slot. Recover its value using the checked bounds of all fields of that word. -/
+theorem Package.laned_same {P : Package} (parted : P.Parted) (fixed : P.fixedLanes = true)
+    {t : Spec.Table} (laned : P.laned t = true) {s u : Spec.State}
+    (same : ∀ c, P.layout.Valid c → P.cells s c = P.cells u c)
+    (hs : Spec.Valid P.spec s) (hu : Spec.Valid P.spec u) {ks : List Nat} (len : ks.length = t.keys.length)
+    (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
+  have all := ((Bool.and_eq_true _ _).mp laned).2
+  split at all
+  · next n eq =>
+    rw [eq] at len small
+    obtain ⟨k,rfl⟩ := List.length_eq_one_iff.mp len
+    have lt : k < n := small (k,.index n) List.mem_cons_self
+    obtain ⟨x,m,good⟩ := List.any_eq_true.mp (List.all_eq_true.mp ((Bool.and_eq_true _ _).mp all).2 k (List.mem_range.mpr lt))
+    simp only [Bool.and_eq_true,beq_iff_eq,List.all_eq_true] at good
+    obtain ⟨⟨name,part⟩,all⟩ := good
+    split at part
+    · next i w lane =>
+      have key : i = k := eq_of_beq part
+      subst i
+      let c : Storage.Cell := ⟨x.2.entry,[],x.2.field⟩
+      have hit : x ∈ P.among c.entry c.field := Package.among_iff.mpr ⟨m,rfl,rfl⟩
+      have equal := same c ((P.lane_cell fixed m (all x hit) []).mpr rfl)
+      by_cases wide : ∃ y ∈ P.among c.entry c.field, 256 ≤ P.room y.1 y.2
+      · obtain ⟨y,hy,large⟩ := wide
+        have only := (parted.alone hy large).1
+        rw [only,List.mem_singleton] at hit
+        have e := parted.same_wide m (hit.symm ▸ large) equal
+        rw [lane,name] at e
+        exact e
+      have fits {v} (hv : Spec.Valid P.spec v) : P.Fitting (Exec.spread v) c :=
+        fun y my => P.lane_bound hv (all y my) (Nat.not_le.mp fun le => wide ⟨y,my,le⟩) _
+      have a := parted.value (fits hs) hit
+      rw [hold_spread,equal,← hold_spread] at a
+      have e := a.trans (parted.value (fits hu) hit).symm
+      rw [lane,name] at e
+      exact e
+    · contradiction
+  · contradiction
+
 /-- Two valid states with the same storage and the same code have the same tables. So no table and no part of a string is missing in
 what `Stands` and `Valid` say. -/
 theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table} (mem : t ∈ P.spec.tables)
@@ -267,9 +306,11 @@ theorem Package.housed_same {P : Package} (ok : P.housed = true) {t : Spec.Table
     (small : ∀ x ∈ ks.zip t.keys, x.1 < x.2.bound.getD modulus) : s t.name ks = u t.name ks := by
   have all := ok
   simp only [Package.housed,Bool.and_eq_true,List.all_eq_true,Bool.or_eq_true] at all
-  rcases all.2.2 t mem with ((placed | graven) | computed) | capped
+  rcases all.2.2 t mem with (((placed | graven) | computed) | capped) | ⟨fixed,laned⟩
   · exact P.placed_same ok placed same len small hs hu mem
   · exact Package.graven_same graven fs fu len small
+  rotate_right
+  · exact P.laned_same (P.housed_parted ok) fixed laned same hs hu len small
   rotate_left
   · simp only [Package.capped,Bool.and_eq_true,decide_eq_true_eq] at capped
     obtain ⟨whole,capped⟩ := capped

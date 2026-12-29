@@ -183,7 +183,7 @@ def Leaf.lays (P : Package) (R : String → Place → Nat) (l : Leaf) (L : Lower
 /-- A field in the code has no place in the storage, and it is no word of a long string. -/
 def _root_.Hence.Core.Package.codeOnly (P : Package) : Bool :=
   P.holes.all fun h => decide (0 < h.start) && decide (h.bytes ≤ 32 ∧ ∀ k ∈ h.keys, k < modulus) &&
-    (P.places.all fun x => x.1 != h.field) && h.part != .long
+    (P.places.all fun x => x.1 != h.field) && h.part.plain
 
 end Exec
 

@@ -501,6 +501,16 @@ def statement(routine, b, branch, terms, params, kept, found):
                     return ["lost", t, [t]]
                 if slot[0] == "hole":
                     return list(slot)
+                if slot[0] == "lanes":
+                    key = slot[1]
+                    key = routine.source.leaves.get(key[1], ("",)) if key[0] == "word" else key
+                    if key[0] not in ("arg", "caller"):
+                        return ["lost", t, [t]]
+                    values = [["split", ["field", a, s, b] if b < 256 else ["store", a]] for a, s, b in slot[2]]
+                    e = values[-1]
+                    for i in reversed(range(len(values)-1)):
+                        e = ["ite", ["=", list(key), i], values[i], e]
+                    return e
                 at, shift, bits = slot
                 if isinstance(at, tuple):
                     key, base = at
@@ -559,6 +569,8 @@ def entries(places, logical):
         for f in p.fields:
             entry, field = (k + f.offset, 0) if p.kind == "row" else (k, f.offset)
             index[f.name if logical else f"{p.name}.{f.name}" if f.name else p.name] = {"entry": entry, "field": field, "shift": f.shift}
+            if logical and ".@" in f.name:
+                index[f.name].update(part="lane", width=f.bits)
     hashed = [p for p in places.values() if p.kind == "hashed" and not p.transient]
     fields = max((len({f.offset for f in p.fields}) for p in hashed), default=1)
     return {"entries": layout, "tagBytes": 12 if hashed and hashed[0].joined else 32,

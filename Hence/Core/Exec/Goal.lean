@@ -370,7 +370,7 @@ def _root_.Hence.Core.Package.series (path : List Fact) (w : W) : Option (Hole �
   match w.rowed path with
   | some (a,m,x) => match x.span path with
     | some (o,ks) => match P.holes.find? (·.start = a+m*o) with
-      | some h => if h.part != .long && ks.all fun k => decide (a+m*(o+k) < modulus) && P.holes.any fun g =>
+      | some h => if h.part.plain && ks.all fun k => decide (a+m*(o+k) < modulus) && P.holes.any fun g =>
           g.start = a+m*(o+k) ∧ g.bytes = 32 ∧ g.field = h.field ∧ g.part = h.part ∧ g.keys = [o+k] then some (h,x) else none
       | none => none
     | none => none
@@ -386,7 +386,7 @@ def Leaf.series (es : List Nat) (w : W) : Option (Hole × W) :=
 string are no field of the code. -/
 def Leaf.etched (es : List Nat) (parts : List W) : List Read :=
   parts.flatMap fun
-    | .word .code o => (P.holes.filter fun h => h.start = o ∧ h.bytes ≤ 32 ∧ (∀ k ∈ h.keys, k < modulus) ∧ h.part ≠ .long).flatMap fun h =>
+    | .word .code o => (P.holes.filter fun h => h.start = o ∧ h.bytes ≤ 32 ∧ (∀ k ∈ h.keys, k < modulus) ∧ h.part.plain = true).flatMap fun h =>
       es.map fun e => ⟨W.cut (.word .code o) 0 h.bytes,h.field,h.keys.map .lit,e,h.part,256⟩
     | .fetch .code w => match l.series P R es w with
       | some (h,x) => es.map fun e => ⟨.fetch .code w,h.field,[x],e,h.part,256⟩
@@ -507,8 +507,7 @@ theorem Sized.of_proper (h : Spec.Proper P.spec s) : Sized P s := by
     obtain ⟨⟨m,found,rfl⟩,_⟩ := e
     obtain ⟨i,mem,is⟩ := List.exists_of_findSome?_eq_some found
     exact Nat.lt_succ_of_le (Spec.Rule.below_le is (h.1.2 i mem))
-  · rw [spread_of _ _ (by intro e; simp [Package.room,e] at narrow)]
-    exact P.room_proper h narrow small
+  · exact P.room_proper h narrow small
   simp only [Package.limit,Option.filter_eq_some_iff,Option.bind_eq_some_iff] at e
   obtain ⟨⟨u,find,bound⟩,_⟩ := e
   have name : u.name = t := by simpa using List.find?_some find
@@ -1338,7 +1337,7 @@ theorem series_den (wf : σ.WF) {path : List Fact} (holds : ∀ f ∈ path, f.ho
   · cases e
 
 /-- No word of a long string is a field of the code. -/
-theorem series_plain {path : List Fact} {w x : W} {h : Hole} (e : P.series path w = some (h,x)) : h.part ≠ .long := by
+theorem series_plain {path : List Fact} {w x : W} {h : Hole} (e : P.series path w = some (h,x)) : h.part.plain = true := by
   unfold Package.series at e
   split at e
   · next a m y rowed =>
@@ -1357,7 +1356,7 @@ theorem series_plain {path : List Fact} {w x : W} {h : Hole} (e : P.series path 
   · cases e
 
 omit H in
-theorem Leaf.series_plain {es : List Nat} {w x : W} {g : Hole} (e : l.series P P.room es w = some (g,x)) : g.part ≠ .long := by
+theorem Leaf.series_plain {es : List Nat} {w x : W} {g : Hole} (e : l.series P P.room es w = some (g,x)) : g.part.plain = true := by
   unfold Leaf.series at e
   split at e
   · next found => cases e; exact Exec.series_plain found

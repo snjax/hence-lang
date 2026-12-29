@@ -23,10 +23,10 @@ def Package.hold (P : Package) (w : Exec.Words) (c : Storage.Cell) : Nat :=
 
 theorem hold_spread (s : Spec.State) : P.hold (Exec.spread s) = P.cells s := rfl
 
-/-- Every part but the words of a long string is a function of the entry with the keys of the cell. -/
-theorem spread_of (s : Spec.State) (t : String) {p : Piece} (h : p ≠ .long) (ks : List Nat) :
+/-- An ordinary part is a function of the entry with the keys of the cell. -/
+theorem spread_of (s : Spec.State) (t : String) {p : Piece} (h : p.plain = true) (ks : List Nat) :
     Exec.spread s t p ks = p.of (s t ks) := by
-  cases p <;> first | rfl | exact absurd rfl h
+  cases p <;> first | rfl | contradiction
 
 theorem Package.among_iff {x : String × Place} {e f : Nat} :
     x ∈ P.among e f ↔ x ∈ P.places ∧ x.2.entry = e ∧ x.2.field = f := by
@@ -156,6 +156,9 @@ theorem Package.room_pos (T : String) (p : Place) : 0 < P.room T p := by
   split
   · decide
   · split
+    · next h => exact of_decide_eq_true ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp h).1).1
+    · decide
+  · split
     · next t _ => cases t.limit P.spec with
       | none => decide
       | some b => exact Nat.succ_pos _
@@ -248,11 +251,12 @@ theorem bitsBelow_lt {v b : Nat} (h : v < b) : v < 2^bitsBelow b := by
   exact Nat.lt_of_le_of_lt this Nat.lt_log2_self
 
 /-- An ordinary place that leaves room for others belongs to the only table of its name, and this table has a limit. -/
-theorem Package.room_limit {T : String} {p : Place} (plain : p.part ≠ .compact) (narrow : P.room T p < 256) : p.part = .whole ∧
+theorem Package.room_limit {T : String} {p : Place} (ordinary : p.part.isLane ≠ true) (plain : p.part ≠ .compact) (narrow : P.room T p < 256) : p.part = .whole ∧
     ∃ t b, P.spec.tables.filter (·.name == T) = [t] ∧ t.name = T ∧ t.limit P.spec = some b ∧ P.room T p = bitsBelow b := by
   unfold Package.room at narrow ⊢
   split at narrow
   · exact absurd ‹p.part = .compact› plain
+  · next k w lane => exact absurd (by rw [lane]; rfl) ordinary
   · next whole =>
     refine ⟨whole,?_⟩
     split at narrow
@@ -270,13 +274,31 @@ theorem only_table {ts : List Spec.Table} {T : String} {t u : Spec.Table} (one :
     (name : u.name = T) : u = t :=
   List.mem_singleton.mp (one ▸ List.mem_filter.mpr ⟨mem,by simpa using name⟩)
 
+theorem Package.lane_bound {s : Spec.State} (valid : Spec.Valid P.spec s) {T : String} {p : Place}
+    (lane : p.part.isLane = true) (narrow : P.room T p < 256) (ks : List Nat) :
+    Exec.spread s T p.part ks < 2^P.room T p := by
+  cases h : p.part <;> rw [h] at lane <;> try contradiction
+  rename_i k w
+  simp only [Package.room,h] at narrow ⊢
+  split at narrow
+  · next yes =>
+    rw [ite_eq_left yes]
+    obtain ⟨c,mem,ok⟩ := List.any_eq_true.mp ((Bool.and_eq_true _ _).mp yes).2
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
+    change s T [k] < _
+    rw [← ok.1.1]
+    exact Nat.lt_of_lt_of_le (Storage.Lanes.caps_true valid c mem _ ok.1.2) ok.2
+  · exact absurd narrow (by decide)
+
 /-- In a state that a call can find, a value fits its place whatever words its keys are. -/
 theorem Package.room_proper {s : Spec.State} (good : Spec.Proper P.spec s) {T : String} {p : Place} (narrow : P.room T p < 256)
-    {ks : List Nat} (small : ∀ k ∈ ks, k < modulus) : p.part.of (s T ks) < 2^P.room T p := by
+    {ks : List Nat} (small : ∀ k ∈ ks, k < modulus) : Exec.spread s T p.part ks < 2^P.room T p := by
+  by_cases lane : p.part.isLane = true
+  · exact P.lane_bound good.1 lane narrow ks
   by_cases short : p.part = .compact
-  · simp only [Package.room,short,Piece.of,Piece.escape]
+  · simp only [Package.room,short,Exec.spread,Piece.at,Piece.keys,Piece.of,Piece.escape]
     by_cases bound : s T ks < 2^65 - 1 <;> simp [bound] <;> omega
-  obtain ⟨whole,t,b,one,name,limit,is⟩ := P.room_limit short narrow
+  obtain ⟨whole,t,b,one,name,limit,is⟩ := P.room_limit lane short narrow
   rw [is,whole]
   change s T ks < _
   by_cases z : s T ks = 0
@@ -296,10 +318,12 @@ theorem Package.Parted.fitting (h : P.Parted) {s : Spec.State} (valid : Spec.Val
     exact .inr ⟨x,h.alone hx wide⟩
   have narrow (y) (hy : y ∈ P.among c.entry c.field) : P.room y.1 y.2 < 256 := Nat.not_le.mp fun le => wide ⟨y,hy,le⟩
   refine .inl fun y hy => ?_
+  by_cases lane : y.2.part.isLane = true
+  · exact P.lane_bound valid lane (narrow y hy) _
   by_cases short : y.2.part = .compact
   · simp only [Package.room,short,Exec.spread,Piece.at,Piece.keys,Piece.of,Piece.escape]
     split <;> omega
-  obtain ⟨whole,u,b,one,called,limit,is⟩ := P.room_limit short (narrow y hy)
+  obtain ⟨whole,u,b,one,called,limit,is⟩ := P.room_limit lane short (narrow y hy)
   have fit : Spec.Bounded (u.keys.map (·.bound)) c.keys := by
     by_cases e : x = y
     · subst e; exact only_table one mem name ▸ keys
